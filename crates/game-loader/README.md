@@ -233,8 +233,8 @@ boards/cyd/src/games.rs does what this crate asks:
    `StartError::NotFound`, anything else `StartError::Refused(e.notice())`
    (board-api), which the console shows.
 4. `end_game` and every failed load that wrote something set both slots
-   to zero (1.09 ms on the board with the 56 KB code slot; the 80 KB
-   one has not been timed).
+   to zero (1.52 ms on the board with the 80 KB code slot, measured at
+   start-up on 2026-11-29; 1.09 ms with the 56 KB one).
 
 Measured on the board, 2026-11-17 (the logs are kept outside the
 repository): PADTEST (11,484 bytes) loads in about 4.7 ms and STARDUST

@@ -1232,9 +1232,9 @@ If they differ, it logs `game slots DIFFER` and every start is refused
   loader's own notice (`StartError::Refused`), for example NOT A GAME
   FILE or GAME FOR OTHER CODE SLOT; a missing file shows GAME NOT FOUND.
 - **End** (`Board::end_game`): both slots are set to zero (code word by
-  word). Chosen over "forget only" because it costs 1.09 ms once per
-  game (measured with the 56 KB code slot; the 80 KB one has not been
-  timed), nothing of one game is left for the next, and a stray jump into
+  word). Chosen over "forget only" because it costs 1.52 ms once per
+  game (measured at start-up with the 80 KB code slot, 2026-11-29; it
+  was 1.09 ms with the 56 KB one), nothing of one game is left for the next, and a stray jump into
   the code slot meets the all-zero word, which is ILL (illegal
   instruction) on this core, instead of old code. A load that failed
   after writing also wipes, and so does start-up. `boardctl text z`

@@ -387,7 +387,8 @@ checked at every start-up.
 
 **Cost.** A memory check at start-up (1,919 us). The wipe after each
 game now also reads the spill back; it took about 1,100 us (board,
-2026-11-22), as the wipe did before.
+2026-11-22), as the wipe did before. With the 80 KB code slot it takes
+1,524 us (board, at start-up, 2026-11-29).
 
 ### Game flash parts
 

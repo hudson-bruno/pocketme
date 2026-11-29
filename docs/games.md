@@ -283,7 +283,7 @@ machine code and literal pools (the 32-bit constants a function loads
 with `L32R`) go there, while strings, tables and variables go to the data
 slot; the board offers the loader only `write_code_word` and
 `read_code_word`; and code sizes are multiples of 4. When a game ends the
-CYD firmware zeroes both slots (1.09 ms measured on the board with the 56 KB code slot; the 80 KB one has not been timed); an all-zero word is an illegal
+CYD firmware zeroes both slots (1.52 ms measured on the board with the 80 KB code slot; it was 1.09 ms with the 56 KB one); an all-zero word is an illegal
 instruction, so a stray jump stops instead of running old code.
 
 ## The game file
