@@ -339,7 +339,7 @@ The tile picture is `art.txt` (check it with
 
 ## In the simulator
 
-KESTREL is in all five places listed in `games/README.md`:
+KESTREL is in every place listed in `games/README.md`, among them
 `boards/desktop/Cargo.toml`, `boards/desktop/src/games.rs`, `LINKED` in
 `make_sample_card.py` (the card's `INFO.TXT` is the same as this
 folder's), `CRATES` in `boards/desktop/check.sh` and `TILES` in

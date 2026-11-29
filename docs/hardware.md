@@ -271,9 +271,10 @@ code and constants in two reserved windows of the firmware's own flash
 only MERCATOR does. The console never writes, erases or remaps that
 flash.
 
-### The settings area: the only place the console writes
+### The settings area
 
-The firmware has exactly two ways to the flash. One reads the pairing.
+The firmware has exactly two ways to the flash. One reads the pairing
+(and, in builds with `pair`, adds to it, below).
 The other is the settings store, and every write and erase it makes is
 checked to lie in 0x3FE000..0x400000, twice (by the store and again by
 the firmware's own flash wrapper). A write or erase runs with interrupts off.
@@ -293,16 +294,24 @@ any moment. Measured on the board on 2026-11-17, with the flash at
 It holds the brightness and, in builds with the boot animation, the
 BOOT ANIM choice (FULL, SHORT or OFF).
 
-### The pairing area: never written, never read out
+### The pairing area: never erased by the console, never read out
 
 The saved gamepad pairing lives in the first two 4 KB sectors of `nvs`
-(0x9000..0xB000), written by a separate test firmware
-([crates/pad-store](../crates/pad-store/README.md)). It holds up to four
+(0x9000..0xB000), in the format of
+[crates/pad-store](../crates/pad-store/README.md). It holds up to four
 pads. The link keys are stored as plain bytes, not encrypted.
 
-The console only reads this area, and only at start. Its reader has no
-write or erase method. It prints the area's CRC-32 to the log at every
-start and never the bytes, so the log shows the area is unchanged
+Without the feature `pair` the console only reads this area, and only
+at start. Its reader has no write or erase method. With `pair` it also
+writes it, but only when the player pairs or forgets a pad on the
+GAMEPADS screen: it appends 32-byte records and zeroes old ones,
+through a door in [src/pairing.rs](../boards/cyd/src/pairing.rs) that
+checks the range and refuses every erase. Of the firmware here, only
+the test firmware
+[experiments/bt-gamepad-test](../experiments/bt-gamepad-test/README.md)
+erases the area or cleans it up when its free records run out. The
+console prints the area's CRC-32 to the log at every start and never
+the bytes, so the log shows the area is unchanged
 without exposing a key. The project's rules forbid erasing the whole
 flash or reading this area back to a PC.
 
@@ -332,15 +341,16 @@ of heap compared with LE only
 |---|---|
 | [pad-proto](../crates/pad-proto) | the classic host itself, no heap: HCI (the packets between host and controller), ACL, L2CAP, SDP and HID |
 | [pad-view](../crates/pad-view/README.md) | turns HID reports into buttons, sticks and motion for four GuliKit modes (XInput, DInput, Android/iOS, Switch) and generic HID |
-| [pad-store](../crates/pad-store/README.md) | reads the saved pairings from flash |
-| [pad-host](../crates/pad-host) | ties the three together for the console; always reconnect-only |
+| [pad-store](../crates/pad-store/README.md) | reads the saved pairings from flash; with `pair`, adds or forgets one without erasing |
+| [pad-host](../crates/pad-host) | ties the three together for the console; reconnect-only outside the pairing window of the feature `pair` |
 
 ### Reconnect-only, in two layers
 
-The console firmware never searches for devices, is never
-discoverable, never starts a connection and never pairs. It only keeps
-page scan on, which lets a pad that was paired before call in. Two
-independent layers enforce this:
+The console firmware is never discoverable. Outside a pairing window
+(feature `pair`, below) it never searches for devices, never starts a
+connection and never pairs. It only keeps page scan on, which lets a
+pad that was paired before call in. Two independent layers enforce
+this:
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 600}}}%%
@@ -354,19 +364,30 @@ flowchart LR
    inside the host.
 2. The `Gate` in [boards/cyd/hci-rules](../boards/cyd/hci-rules) checks
    every packet sent to the controller against an allow-list. It never
-   lets through inquiry, Create Connection, any "yes" to a pairing,
-   inquiry scan, or anything Low Energy.
+   lets through inquiry scan, a PIN code (PIN Code Request Reply) or
+   anything Low Energy, and
+   outside a pairing window never inquiry, Create Connection or any
+   "yes" to a pairing.
 
 Logs print at most the last two bytes of a device address, and tests
 fail if a key or full address reaches any output.
 
 ### Pairing
 
-Pairing is done by a separate test firmware,
-[experiments/bt-gamepad-test](../experiments/bt-gamepad-test/README.md).
-It is the only firmware that searches, pairs (Secure Simple Pairing,
-"just works") and saves keys; a normal build is flashed afterwards.
-Pairing from the console's own menu is not built.
+With the feature `pair` (in the owner's builds with the gamepad) the
+console pairs a pad itself. The player opens GAMEPADS, the first tile
+of the home row, picks + PAIR PLAYER 1 and then one of the pads the
+search found; the console calls that one pad and pairs it with Secure
+Simple Pairing ("just works"). This works only while no pad is saved:
+one Player 1 pad at a time, forgotten on the same screen before another
+is paired. The search lasts 60 s and the call 30 s; the gate's window
+closes by itself after at most 120 s, when the player leaves the page,
+or on any failure.
+
+The separate test firmware
+[experiments/bt-gamepad-test](../experiments/bt-gamepad-test/README.md)
+also searches, pairs and saves keys, and is the only firmware that
+erases or cleans up the pairing area.
 
 ### What the radio costs
 

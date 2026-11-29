@@ -137,8 +137,9 @@ Read with care:
   LANDER's tilt steering was tried in the simulator; a person tilting
   the real pad in a game is not on record yet.
 - Classic Bluetooth only (no Bluetooth LE pads), one pad over the radio,
-  no rumble. The console only reconnects to a pad that was paired
-  before, and pairing still needs that test firmware.
+  no rumble. A build with the feature `pair` pairs one pad from its
+  GAMEPADS screen; without it the console only reconnects to a pad
+  that was paired before.
   [docs/limitations.md](docs/limitations.md) has the full list.
 
 ### The rest
@@ -168,7 +169,7 @@ Read with care:
   code runs from flash; a game may also run on past it into unused data
   memory, and one keeps a part in the firmware's flash.
 - **Checked hard.** About 1,700 tests on the PC side, each run on two
-  or three feature sets, and a firmware check that makes 154 builds
+  or three feature sets, and a firmware check that makes 156 builds
   over the feature sets and inspects the layout of the builds meant for
   use.
 
@@ -299,7 +300,7 @@ The longer story, with the memory map and the timing, is in
 | Input | touch, one button, and up to four players' gamepads in the game interface; one gamepad over classic Bluetooth on this board, with its accelerometer and gyroscope in Switch mode |
 | Storage | games built into the firmware, or read from the microSD card (read only; not yet tried with games); 8 KB of flash for settings |
 | Two cores against one | HAIRPIN at its heavy setting: 45.7 pictures a second on one core, 58.7 on two, with a gamepad connected (measured on the board, 2026-11-18) |
-| Tests | 3,442 test runs passed on the PC side (about 1,700 tests, each on two or three feature sets; 2026-11-23); 154 firmware builds checked |
+| Tests | 3,442 test runs passed on the PC side (about 1,700 tests, each on two or three feature sets; 2026-11-23); 156 firmware builds checked (2026-11-29) |
 | Language | Rust (`no_std`); Python 3 for build and check scripts |
 
 ## Try it on a PC

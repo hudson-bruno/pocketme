@@ -123,7 +123,7 @@ them; `build.rs` makes the linker script. The part used for every
 window is under 16 KB and the whole block under 32 KB, so the block
 alone can never put three lines into one set. The link stops when a
 listed function is missing or a part is too small or too big, and the
-firmware check runs `hot-check.py` on seven builds, the owner's sets
+firmware check runs `hot-check.py` on nine builds, the owner's eight sets
 with the gamepad and one measuring build.
 
 **Result** (board, 2026-11-19, two cores, KESTREL, five layouts made
@@ -228,7 +228,7 @@ building without it. **Done.** The radio, the second core, the saved
 settings, the debug link, the boot animation and the game flash parts
 are each a build feature. **Result.** Each cost on this page is the
 difference between two builds. **Cost.** Build time: the firmware check
-builds 154 sets in about 22 minutes (2026-11-23).
+makes 156 builds; the 154 of 2026-11-23 took about 22 minutes.
 
 ### Fixed slots
 

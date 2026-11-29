@@ -636,8 +636,8 @@ It was made in a folder outside git so it did not touch
 `games/` or the simulator. On 2026-11-22 it was copied to
 `games/bench`, its two paths in `Cargo.toml` were changed to
 `../../crates/...`, its test pictures moved to `.local/bench/shots/` at
-the repository root (git-ignored), and it was added in the six places
-CLAUDE.md names ("A new game touches six places"). So
+the repository root (git-ignored), and it was added in every place
+where CLAUDE.md said a new game must be named. So
 `games/build-chip.sh` builds it for the chip with today's settings
 (opt-level s, overflow checks on) and the CYD's demo card takes it too.
 The measuring variants (other optimisation levels) and the round

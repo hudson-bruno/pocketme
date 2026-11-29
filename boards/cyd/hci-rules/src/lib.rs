@@ -16,9 +16,10 @@
 //!
 //! The one exception is the pairing window of the crate feature `pair`
 //! (off by default; without it none of it is compiled in): opened from
-//! outside ([`Gate::arm`], which the firmware calls only after the BOOT
-//! button was held), it lets the console search for pads, call the one
-//! pad the user chose ([`Gate::bind`]) and pair it with "just works"
+//! outside ([`Gate::arm`], which the firmware calls only when the player
+//! starts a pairing on the GAMEPADS screen), it lets the console search
+//! for pads, call the one pad the user chose ([`Gate::bind`]) and pair it
+//! with "just works"
 //! Secure Simple Pairing, and it closes by itself at its deadline (at
 //! most two minutes), on any failure, and once the pad's key is saved.
 //! Even then the console is never discoverable and never answers a PIN.

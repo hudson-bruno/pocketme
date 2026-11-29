@@ -199,16 +199,18 @@ written from the Bluetooth specification
 
 ### Reconnect only
 
-The console firmware never searches for devices, is never discoverable,
-never starts a connection and never pairs. It only answers a pad that
-was paired before. Two independent layers enforce it: an allow-list on
+The console firmware is never discoverable, and outside a pairing
+window it never searches for devices, never starts a connection and
+never pairs. It only answers a pad that was paired before. Two independent layers enforce it: an allow-list on
 every packet sent to the Bluetooth controller
 ([boards/cyd/hci-rules](../boards/cyd/hci-rules)) and the protocol
 state machine's own configuration one layer up. A console in a pocket
 should not be something a stranger's device can talk to.
 
-Pairing a pad is done by a separate test firmware. Pairing from the
-console's own menu was planned and not built.
+With the feature `pair` a pad is paired from the console's GAMEPADS
+screen: the player opens a window of at most two minutes, and the
+console calls only the pad the player picked. The separate test
+firmware can still pair pads too.
 
 ### Four players in the interface
 
@@ -300,7 +302,8 @@ to their own two flash sectors, through a store that survives a power
 cut at any moment
 ([crates/settings-store](../crates/settings-store/README.md)). The
 firmware checks every write and erase against that range. The saved
-gamepad pairing is in another partition that the console never writes.
+gamepad pairing is in another partition, which the console writes only
+when the player pairs or forgets a pad (feature `pair`).
 
 ### Big values never go on the stack
 
@@ -314,7 +317,8 @@ the firmware built on 2026-11-23.)
 - **No operating system and no standard library** on the chip.
 - **No heap, no floating point, no `unsafe` in games.** A game depends
   on `game-kit` and, if it draws in 3D, on `game-3d`; on nothing else.
-- **No searching, pairing or advertising** in the console firmware.
+- **No advertising** in the console firmware, and no searching or
+  pairing outside the pairing window the player opens.
 - **No writes to the SD card.** The card is read only.
 - **No copied code** from GPL sources or from BTstack. The Bluetooth
   host is written from the specification.
@@ -326,8 +330,7 @@ These were studied or planned and are not in the build:
 - installing games from the SD card into flash (game code that comes
   with the firmware does run from flash: MERCATOR's flash part, on the
   board since 2026-11-23);
-- saved games;
-- pairing a gamepad from the console.
+- saved games.
 
 See also [limitations](limitations.md) for what the build that exists
 cannot do.

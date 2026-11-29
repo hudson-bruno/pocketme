@@ -15,7 +15,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 GAMES_TARGET=$PWD/target ../../games/build-chip.sh    # first: the real games (demo-card)
 cargo build --release --offline                       # default features (two cores)
 cargo build --release --offline --features sd-card    # the real card
-# the owner's build: two cores, no tour, the boot animation, the game flash parts (add ,pad for the gamepad)
+# the owner's build: two cores, no tour, the boot animation, the game flash parts (add ,pad,pair for the gamepad and its GAMEPADS screen)
 cargo build --release --offline --no-default-features --features demo-card,touch,link,store,core2,boot-gather,game-flash
 # one core (still supported): leave core2 out
 cargo build --release --offline --no-default-features --features demo-card,touch,link,store,boot-gather,game-flash
@@ -57,7 +57,9 @@ compare only firmware flashed at the same speed.
 
 Never run `espflash erase-flash`: the nvs partition holds a saved
 gamepad pairing. The firmware writes flash only inside the settings
-partition (feature `store`, below), and never writes the card.
+partition (feature `store`, below) and, with `pair`, inside the pairing
+area when a pad is paired or forgotten (never erasing it), and never
+writes the card.
 
 The owner's test build of round 5 (2026-11-17) has the features
 `demo-card`, `touch`, `link` and `store`, and not `tour`: without the
@@ -94,14 +96,15 @@ slots never reaches the demo card.
 
 `./check.sh` builds the games first, then checks `hci-rules`,
 `send-plan` and `handover` on the PC (format, clippy, tests), runs
-`cargo fmt --check` (this crate only), clippy on eleven feature sets
+`cargo fmt --check` (this crate only), a guard against pad-store
+write calls in `src/`, clippy on thirteen feature sets
 (the default, now with `core2`; none; all features, with `pad`, `core2`
 and `send-ab`; the one-core default `demo-card,touch,link,tour,store`;
 the one-core owner's build with `pad` and `send-ab`; then `core2`
 alone, the owner's build with `core2`, the owner's build with
 `pad`, `core2` and `send-ab`, `core2,xip-probe`, the owner's build
-with `pad`, `core2`, `boot-gather` and `game-flash`, and `game-flash`
-alone) and a build of all
+with `pad`, `core2`, `boot-gather` and `game-flash`, the same with
+`pair` on two cores and on one, and `game-flash` alone) and a build of all
 128 combinations of the 7 features without `core2` (one core) plus nine
 sets with `pad`, `send-ab` or `boot-gather` and ten with `core2` (two of
 them with `send-ab`, one with `hang-test`, one with `xip-probe`, one
@@ -113,17 +116,23 @@ and by `xip-check.py --absent` (no trace of the flash code probe), and
 the two-core one with `boot-gather` and the measuring switch
 `xip-probe`, checked by `hot-check.py` and `xip-check.py` (see "Flash
 code probe"), and the owner's builds with the gamepad and `game-flash`
-(two cores and one), checked the same way and by `game-flash-check.py`
+(two cores and one, each with and without `pair`), checked the same
+way and by `game-flash-check.py`
 (the other sets by `game-flash-check.py --absent`; see "Game flash
-parts"): 154 builds (the script's count; MEASURED on 2026-11-23: 22 minutes
-17 seconds, with the PC side's check running beside it). Clippy also runs on the owner's two-core set
-with `game-flash` and on `game-flash` alone. `pad`, `core2`, `send-ab`, `xip-probe` and
-`boot-gather` are built on a few sets only, not on every combination,
-which would double the time. A failed build shows the linker's `HOT
-BLOCK`, `GAME SLOT`, `BT FLASH` or `WIFI RESERVE` message when that is the cause; the hot block step
-says `FAILED (build)`, `FAILED (game slots)`, `FAILED (hot-check)`,
-`FAILED (xip-check)` or `FAILED (game flash)` and
-shows the guards' summary lines (sizes, cache lines left). It refuses to run while `CYD_LAYOUT_PAD` or
+parts"): 156 builds (the script's count; MEASURED on 2026-11-23 with the 154
+builds before `pair`: 22 minutes 17 seconds, with the PC side's check running beside it). Clippy also runs on the owner's two-core set
+with `game-flash` and on `game-flash` alone. `pad`, `core2`, `send-ab`,
+`hang-test`, `xip-probe`, `boot-gather`, `game-flash` and `pair` are
+built on a few sets only, not on every combination, which would double
+the time. A failed build shows the linker's `HOT BLOCK`, `GAME SLOT`,
+`BT FLASH`, `WIFI RESERVE`, `GAME FLASH` or `RTC FAST` message when
+that is the cause; the hot block step says `FAILED (build)`,
+`FAILED (game slots)`, `FAILED (hot-check)`, `FAILED (xip-check)` or
+`FAILED (game flash)` and shows the guards' summary lines (sizes, cache
+lines left). No build may take longer than `CYD_BUILD_LIMIT` seconds
+(600 when not set): one that does is stopped and shows as
+`FAILED (time limit)`, so a linker that never ends (see "The Bluetooth
+controller's code in flash") no longer hangs the whole run. It refuses to run while `CYD_LAYOUT_PAD` or
 `CYD_DEMO_EXTRA` (measuring only) is set. It never touches the board.
 
 `send-plan` (the screen's timing rules, plain logic; its module
@@ -159,7 +168,8 @@ cargo +1.99.0 run --offline --release --features model \
 | `xip-probe` | off | Measuring only, not for a build handed over (turns on `core2`; phase A-i of the study of game code run straight from flash): 128 KB of probe code in the firmware's flash code, before the hot block, run on the first core. The letters `a` (the cost of one flash cache miss), `0`..`5` (a load of 0/8/16/32/48/64 KB of probe code each console step), `j` (the next start offset) and `d` (the next delay after a handed picture: 0/2/4/8 ms); `r` and `m` also clear and log its counters. The build prints `MEASURING BUILD: xip-probe`. Phase A-i was run on the board on 2026-11-22; its results are kept outside the repository. See "Flash code probe". |
 | `boot-gather` | off | In the owner's builds since 2026-11-19 (the owner saw it on the board and approved it); not in the default set. console-core's GATHER boot animation (2,048 points gather into POCKETME, which shrinks into home's title; about 2.7 s, the console asks for 60 frames a second while it moves) instead of today's boot screen, and a BOOT ANIM line (FULL, SHORT, OFF) in the home screen's menu. Any button, BOOT or a tap skips it. With `store` the choice is kept in the settings record beside the brightness (byte 6; the log says `settings: boot anim FULL` at start). Its timing on the board (frame times, sends) is not measured. See `crates/console-core/README.md`, "Boot animation GATHER". |
 | `game-flash` | off | In the owner's builds since 2026-11-23 (the owner's decision); not in the default set. Game flash parts (2026-11-22; on the board since 2026-11-23, MERCATOR's part: the start-up lines, and the planet's whole visit timed at the three detail levels): two windows at the start of the firmware's flash (code 0x400D0020 + 128 KB, read-only data 0x3F400120 + 64 KB, from `game_api::layout`) hold the flash parts of the games that have one (MERCATOR today), taken from `<game files>/flash/<NAME>/` at build time. A game file with a flash part ("GAMF") starts only when this firmware holds that part byte for byte; without the feature every such game is refused (FLASH PART MISSING). Not a measuring switch. See "Game flash parts". |
-| `pad` | off | The gamepad (round 6, replaces `radio-fit`): the saved pairings read (read only), the Bluetooth radio in dual mode, and crates/pad-host, reconnect only: a saved pad may call, nothing else (no search, not discoverable, no pairing). The pad is the console's pad, with motion and battery; the `stats` frame gets a `pad` line; with `link`, `boardctl pad` plays a pad. See "The gamepad radio (pad)". Same game slots as every other build. The Bluetooth controller's code runs from flash (since 2026-11-28; "The Bluetooth controller's code in flash"). |
+| `pad` | off | The gamepad (round 6, replaces `radio-fit`): the saved pairings read (read only), the Bluetooth radio in dual mode, and crates/pad-host, reconnect only: a saved pad may call, nothing else (no search, not discoverable, no pairing; `pair` adds a pairing window). The pad is the console's pad, with motion and battery; the `stats` frame gets a `pad` line; with `link`, `boardctl pad` plays a pad. See "The gamepad radio (pad)". Same game slots as every other build. The Bluetooth controller's code runs from flash (since 2026-11-28; "The Bluetooth controller's code in flash"). |
+| `pair` | off | In the owner's builds with the gamepad; not in the default set. Turns on `pad`, `store`, console-core's `settings`, `hci-rules/pair` and `pad-host/pair`. The settings app: a GAMEPADS tile first in the home row and a SETTINGS tile last (brightness, boot animation, a page about the console), both also in the quick menu. On GAMEPADS the player pairs one Player 1 pad (+ PAIR PLAYER 1: a 60 s search, a pad picked from the list, a 30 s call, Secure Simple Pairing "just works") or forgets the saved one; pairing is refused while a pad is saved or linked. The gate's window lets out an inquiry, then the call and the pairing replies only for the chosen address, and closes by itself (at most 120 s, on leaving the page, on any failure); the console stays not discoverable and never answers a PIN. A new key or a forget is appended as 32-byte records inside 0x9000..0xB000 (src/pairing.rs, `PairingDoor`: range checked, flash encryption refused, second core parked, no erase; src/pad_radio/pair.rs serves the requests after each console step). check.sh builds it with `game-flash` on two cores and one. |
 
 Measuring-only build switches (environment variables read by
 `build.rs`; never in a build handed over for use):
@@ -648,8 +658,8 @@ flash, the **hot block**, placed right after all other flash code:
   lines and the block at most 1,024, and the block must follow `.text`
   without a gap (with `pad`: follow `.bt_flash`, which must follow
   `.text`). Its last line gives the sizes and the cache lines
-  left. `check.sh` runs it on the owner's builds with the gamepad (two
-  cores and one, each with and without `boot-gather`). When an esp-hal
+  left. `check.sh` runs it on nine builds with the gamepad ("Build and
+  flash" lists them). When an esp-hal
   update or a refactor renames, inlines or adds a function on the path,
   the link or hot-check names the line to fix.
 
@@ -1135,7 +1145,8 @@ The checks, before any write:
   area, and `EspFlash` checks the chip address once more before the
   flash is called. A write never erases; an erase is one 4 KB sector,
   never a 64 KB block.
-- nvs is never written. At start the firmware logs a CRC-32 of the
+- The store never writes nvs (only `pair`'s src/pairing.rs does, when
+  a pad is paired or forgotten). At start the firmware logs a CRC-32 of the
   pairing's 8 KB (never the bytes): the `pairing area crc32=` line was
   the same on every boot of this round.
 
@@ -1851,15 +1862,17 @@ through crates/pad-host, the reconnect-only gamepad host:
   discoverable. One log line per stage (`pad: pairings loaded`, `pad:
   radio up`, `pad: host starting`, `pad: waiting for a saved pad`),
   never a key, an address at most as its last two bytes.
-- The firmware never searches (no inquiry, no inquiry scan), never
-  starts a connection, accepts no pairing, and accepts a call or
-  answers with a key only for a saved pad's address. hci-rules' gate
+- The firmware never turns on inquiry scan. Outside a pairing window
+  (feature `pair`, see the feature table) it never searches (no
+  inquiry), never starts a connection, accepts no pairing, and accepts
+  a call or answers with a key only for a saved pad's address. hci-rules' gate
   checks every packet before it reaches the radio.
 - **A pad switched off is gone within about a second** (round 6 fix,
   below: "A pad switched off and on").
-- The pairing area is never written or erased: its CRC is logged at
-  every start, and stays the same on the dev board (see src/pairing.rs
-  for why no code path can write it).
+- Without `pair` the pairing area is never written or erased: its CRC
+  is logged at every start, and stays the same on the dev board (see
+  src/pairing.rs for why no code path can write it). With `pair` it is
+  written only when a pad is paired or forgotten, and never erased.
 - The pad is `board_api::Pad` (`CydPad` in src/board.rs): buttons,
   sticks, triggers and motion from the host while a pad is connected,
   with the cable keys (the debug link's `key`, the BOOT button) always
@@ -1884,7 +1897,9 @@ through crates/pad-host, the reconnect-only gamepad host:
   something (safe to drop in a `select`).
 - `src/pairing.rs`: the pairing area's CRC and `load` (feature `pad`):
   a reader that can only read, and only inside 0x9000..0xB000; the gate
-  filled with the saved addresses.
+  filled with the saved addresses. With `pair` also `attach_meta`,
+  `save_new` and `forget`, through `PairingDoor` (appends records and zeroes
+  older ones of the same address, no erase); `src/pad_radio/pair.rs` serves the GAMEPADS screen's requests.
 - `src/pad_radio.rs`, `PadRadio`: runs pad-host from the console's
   loop. `poll` (once per turn, before the input is looked at) sends what
   waited, shows every queued packet to the gate (`observe`) and hands

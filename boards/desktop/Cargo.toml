@@ -25,7 +25,7 @@ boot-gather = ["console-core/boot-gather"]
 # The settings app with gamepad pairing (crates/console-core, feature
 # `settings`), on here so it can be seen and tried. Its pairing pages talk
 # to a scripted stand-in for the radio (src/fake_radio.rs is board-api's).
-# `--settings-entry tile|gear|menu|row` picks the way in for one run (the
+# `--settings-entry tiles|on|off` picks the way in for one run (the
 # default, off, is the console as without the feature); `--pair` picks
 # what the stand-in radio does. `--no-default-features` leaves it out.
 settings = ["console-core/settings"]

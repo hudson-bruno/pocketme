@@ -245,7 +245,7 @@ the battery with a "?" (not measured) and a gear at the right end.
 |---|---|
 | choose a tile | tap it, or drag the row sideways to scroll |
 | start a game or open GAMEPADS / SETTINGS | tap the chosen tile again, or press BOOT |
-| pair a Bluetooth gamepad | open **GAMEPADS**, put your classic Bluetooth pad into pairing mode, tap **+ PAIR A NEW PAD**, then pick it when found |
+| pair a Bluetooth gamepad | open **GAMEPADS**, put your classic Bluetooth pad into pairing mode, tap **+ PAIR PLAYER 1**, then pick it when found and tap **YES, CALL** (forget a saved pad first) |
 | forget a saved gamepad | open **GAMEPADS**, tap **FORGET >** on the saved pad and confirm **FORGET** |
 | pause a game | press BOOT: the pause menu opens with RESUME chosen |
 | go on playing | press BOOT again, or tap RESUME |

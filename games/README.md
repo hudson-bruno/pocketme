@@ -125,8 +125,14 @@ menu.
    `TILE=RRGGBB` lines) and, if you like, `games/mygame/art.txt`. Add
    `"mygame"` to `LINKED` in `boards/desktop/tools/make_sample_card.py`
    and run it (it copies INFO.TXT and makes ART.BIN), add `games/mygame`
-   to `CRATES` in `boards/desktop/check.sh`, and the folder name to
-   `TILES` in `boards/desktop/tests/games.rs` and to the list in
+   to `CRATES` in `boards/desktop/check.sh` and, once its
+   dev-dependencies turn on `game-kit`'s `testing` (as in
+   `games/padtest`), to `BATCH_GAMES` there too (a game in `CRATES`
+   alone only gets the format check; one without `testing` needs a
+   block of its own like BENCH's), and to
+   `workspace.members` in the root `Cargo.toml`, and the folder name to
+   `TILES` in `boards/desktop/tests/games.rs` (its length and the
+   `home().count()` in the same file go up by one) and to the list in
    `the_card_folder_lists_the_sample_games` in
    `boards/desktop/tests/board.rs`.
 

@@ -128,13 +128,15 @@ lift it. Items that were planned and shelved are listed in
 - **One radio pad.** The Bluetooth gamepad is always player 1. Players
   2 to 4 exist in the game interface but, on the board, only as cable
   pads driven over the debug link.
-- **Pairing needs another firmware.** The console firmware never
-  pairs. A pad is paired by flashing a separate test firmware, then a
-  normal build again. Pairing from the console was planned and not
-  built.
+- **One saved pad from the console.** A build with the feature `pair`
+  pairs a pad from the GAMEPADS screen, but only one Player 1 pad at a
+  time: a saved pad must be forgotten first. A build without `pair`
+  never pairs. When the pairing area's free records run out (NO ROOM),
+  only the separate test firmware can clean it up (erasing the whole
+  flash also empties it, and forgets the pad).
 - **Link keys are not encrypted.** The saved pairing sits in plain
-  bytes in the first 8 KB of the `nvs` partition. The console only
-  reads it and logs a checksum, never the bytes.
+  bytes in the first 8 KB of the `nvs` partition. The console logs only
+  a checksum of it, never the bytes.
 - **The switch-off fix is untested with the real pad.** A pad switched
   off once stayed "connected" for about 20 s. The fix (a 2 s link
   supervision timeout and a 1 s silence guard) was tested on the PC and
@@ -196,9 +198,9 @@ lift it. Items that were planned and shelved are listed in
   `test-card`, `pad-proto`, `pad-view` and `pad-store` are tested by
   hand in their own folders. They also use the default toolchain,
   not a pinned one.
-- **The firmware check is long.** `boards/cyd/check.sh` builds 154
-  feature combinations and takes about 22 minutes. It never touches the
-  board.
+- **The firmware check is long.** `boards/cyd/check.sh` makes 156
+  builds; the 154 it made on 2026-11-23 took about 22 minutes. It never
+  touches the board.
 - **A second-core hang is checked on the PC only.** After 500 ms the
   console stops with a message; a test build exists for the board, but
   the case has not been seen there.
