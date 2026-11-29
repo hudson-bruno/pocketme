@@ -3,7 +3,7 @@
 # board is needed, nothing is flashed.
 #
 #   0. Every game in games/ built for the chip, linked for its two slots
-#      and checked to fit: code at most 56 KB, data at most 48 KB
+#      and checked to fit: code at most 80 KB, data at most 48 KB
 #      (games/build-chip.sh; it prints the sizes). Overlapped in the
 #      background while non-chip PC crates are checked.
 #   1. For each selected crate: format check, clippy (warnings count as

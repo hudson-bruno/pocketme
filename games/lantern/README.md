@@ -192,8 +192,9 @@ Every number says how it was found:
   against two, 2026-11-18): `boards/cyd/README.md`, "One core or two".
   The numbers below were not redone from it.
 
-**Size on the chip** (COUNTED, `games/build-chip.sh`, 2026-11-23): code
-32,040 of 57,344 bytes (56 %); data 40,036 of 49,152 bytes (81 %: 33,992
+**Size on the chip** (COUNTED, `games/build-chip.sh`, 2026-11-28, with
+the 80 KB code slot; with the 56 KB slot it was 56 % on 2026-11-23): code
+32,040 of 81,920 bytes (39 %); data 40,124 of 49,152 bytes (82 %: 34,080
 bytes of constants such as textures, maps, the palette and the game's
 6,040-byte starting state, 6,040 of starting values, 4 zeroed). The
 starting state is kept as a constant so the game's start copies it

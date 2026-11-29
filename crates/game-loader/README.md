@@ -84,12 +84,19 @@ the real game files (`tests/real_files.rs`):
 |---|---|---|---|
 | PADTEST.BIN | 11,484 bytes | 25 reads, 11,484 bytes | 50 reads, 22,968 bytes |
 | STARDUST.BIN | 10,516 bytes | 23 reads, 10,516 bytes | 46 reads, 21,032 bytes |
-| full slots (56 KB code + 48 KB data) | 106,532 bytes | about 209 reads | about 418 reads |
+| full slots (80 KB code + 48 KB data) | 131,108 bytes | about 257 reads | about 514 reads |
+
+(The full-slots row is worked out, not measured: the 36-byte header
+plus both slots, divided by the 512-byte piece, `PIECE`, rounded up;
+the exact count has two reads more, the header and the look past the
+end, as in the rows above. With the 56 KB code slot it was 106,532
+bytes and about 209 / 418 reads.)
 
 Time on the chip, from the loader experiment's measurements: the
 checksum costs about 0.11 microseconds per byte (10.7 ms for a full
 98 KB file), writing and reading back the code 3.4 ms for 64 KB (an
-older, larger slot; the slot is 56 KB now). The
+older slot; the slot is 80 KB now, so about 4.3 ms at the same rate,
+an ESTIMATE). The
 card is the slow part, and a second pass doubles it. For a full game
 the second pass adds the card time again plus about 12 ms of checksum.
 
@@ -151,14 +158,21 @@ every game against the `Slots` it is given and knows no other number.
 When the owner moved the code slot (2026-11-17: 56 KB at 0x4009_2000,
 instead of 64 KB at 0x4009_0000, to make room for the Bluetooth radio's
 RAM code), only `game_api::layout` changed; the linker scripts of the
-console and of the games are made from it. A game built for the old
-layout is refused with GAME FOR OTHER CODE SLOT (moved start) or GAME
-CODE TOO BIG (less room); `tests/rules.rs` shows both with the old
-layout, and the board showed the first (below).
+console and of the games are made from it. It moved again on
+2026-11-28: 80 KB at 0x4008_C000, when the CYD firmware began to run
+the Bluetooth controller's code from flash (boards/cyd/README.md, "The
+Bluetooth controller's code in flash"); again only `game_api::layout`
+changed, and every game was rebuilt. A game built for an older layout
+is refused with GAME FOR OTHER CODE SLOT (moved start) or GAME CODE TOO
+BIG (less room); `tests/rules.rs` shows both, with the 56 KB layout as
+the old one since 2026-11-28, and the board showed the first on
+2026-11-17 with a game built for the 64 KB one (below).
 
 ## Code past the code slot (the spill, stage 1)
 
-A game's code may run on past the 56 KB code slot. On the ESP32 the
+A game's code may run on past the code slot (80 KB since 2026-11-28,
+56 KB when the spill was made; no game needs the spill today, but the
+console keeps it and still checks it). On the ESP32 the
 addresses right after the slot (0x400A_0000 on) are the same RAM as the
 top of the data slot, seen from the instruction bus in reverse word
 order (crates/game-api README; the order was seen to hold on the CYD,
@@ -219,7 +233,8 @@ boards/cyd/src/games.rs does what this crate asks:
    `StartError::NotFound`, anything else `StartError::Refused(e.notice())`
    (board-api), which the console shows.
 4. `end_game` and every failed load that wrote something set both slots
-   to zero (1.09 ms on the board).
+   to zero (1.09 ms on the board with the 56 KB code slot; the 80 KB
+   one has not been timed).
 
 Measured on the board, 2026-11-17 (the logs are kept outside the
 repository): PADTEST (11,484 bytes) loads in about 4.7 ms and STARDUST
@@ -252,8 +267,8 @@ cargo test                                                # in this folder
 - `tests/shared.rs`: 20,000 seeded random sizes near the edges of the
   shared room; the loader says yes exactly when the rule (written out
   again in the test) does, and 300 of the good ones load into the
-  strict pretend slots. `SHARED_LOADS=all` loads every good one (9,322,
-  about 36 s in a debug build, measured on the PC).
+  strict pretend slots. `SHARED_LOADS=all` loads every good one (9,403,
+  about 7 s, measured on the PC).
 - `tests/real_files.rs`: PADTEST.BIN and STARDUST.BIN loaded and
   compared byte for byte with their linked ELF files, the same way
   games/chip/check_load.py does; cut at every length; a read error at

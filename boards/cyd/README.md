@@ -120,7 +120,7 @@ parts"): 154 builds (the script's count; MEASURED on 2026-11-23: 22 minutes
 with `game-flash` and on `game-flash` alone. `pad`, `core2`, `send-ab`, `xip-probe` and
 `boot-gather` are built on a few sets only, not on every combination,
 which would double the time. A failed build shows the linker's `HOT
-BLOCK` or `GAME SLOT` message when that is the cause; the hot block step
+BLOCK`, `GAME SLOT`, `BT FLASH` or `WIFI RESERVE` message when that is the cause; the hot block step
 says `FAILED (build)`, `FAILED (game slots)`, `FAILED (hot-check)`,
 `FAILED (xip-check)` or `FAILED (game flash)` and
 shows the guards' summary lines (sizes, cache lines left). It refuses to run while `CYD_LAYOUT_PAD` or
@@ -159,7 +159,7 @@ cargo +1.99.0 run --offline --release --features model \
 | `xip-probe` | off | Measuring only, not for a build handed over (turns on `core2`; phase A-i of the study of game code run straight from flash): 128 KB of probe code in the firmware's flash code, before the hot block, run on the first core. The letters `a` (the cost of one flash cache miss), `0`..`5` (a load of 0/8/16/32/48/64 KB of probe code each console step), `j` (the next start offset) and `d` (the next delay after a handed picture: 0/2/4/8 ms); `r` and `m` also clear and log its counters. The build prints `MEASURING BUILD: xip-probe`. Phase A-i was run on the board on 2026-11-22; its results are kept outside the repository. See "Flash code probe". |
 | `boot-gather` | off | In the owner's builds since 2026-11-19 (the owner saw it on the board and approved it); not in the default set. console-core's GATHER boot animation (2,048 points gather into POCKETME, which shrinks into home's title; about 2.7 s, the console asks for 60 frames a second while it moves) instead of today's boot screen, and a BOOT ANIM line (FULL, SHORT, OFF) in the home screen's menu. Any button, BOOT or a tap skips it. With `store` the choice is kept in the settings record beside the brightness (byte 6; the log says `settings: boot anim FULL` at start). Its timing on the board (frame times, sends) is not measured. See `crates/console-core/README.md`, "Boot animation GATHER". |
 | `game-flash` | off | In the owner's builds since 2026-11-23 (the owner's decision); not in the default set. Game flash parts (2026-11-22; on the board since 2026-11-23, MERCATOR's part: the start-up lines, and the planet's whole visit timed at the three detail levels): two windows at the start of the firmware's flash (code 0x400D0020 + 128 KB, read-only data 0x3F400120 + 64 KB, from `game_api::layout`) hold the flash parts of the games that have one (MERCATOR today), taken from `<game files>/flash/<NAME>/` at build time. A game file with a flash part ("GAMF") starts only when this firmware holds that part byte for byte; without the feature every such game is refused (FLASH PART MISSING). Not a measuring switch. See "Game flash parts". |
-| `pad` | off | The gamepad (round 6, replaces `radio-fit`): the saved pairings read (read only), the Bluetooth radio in dual mode, and crates/pad-host, reconnect only: a saved pad may call, nothing else (no search, not discoverable, no pairing). The pad is the console's pad, with motion and battery; the `stats` frame gets a `pad` line; with `link`, `boardctl pad` plays a pad. See "The gamepad radio (pad)". Same game slots as every other build. |
+| `pad` | off | The gamepad (round 6, replaces `radio-fit`): the saved pairings read (read only), the Bluetooth radio in dual mode, and crates/pad-host, reconnect only: a saved pad may call, nothing else (no search, not discoverable, no pairing). The pad is the console's pad, with motion and battery; the `stats` frame gets a `pad` line; with `link`, `boardctl pad` plays a pad. See "The gamepad radio (pad)". Same game slots as every other build. The Bluetooth controller's code runs from flash (since 2026-11-28; "The Bluetooth controller's code in flash"). |
 
 Measuring-only build switches (environment variables read by
 `build.rs`; never in a build handed over for use):
@@ -609,7 +609,9 @@ flash, the **hot block**, placed right after all other flash code:
 - `build.rs` turns the list into the linker script `hot-block.x`: one
   output section `.text_hot` that starts exactly where `.text` ends
   (the bootloader maps only one flash code segment, so there may be no
-  gap), each function with its literal pool. Being its own output
+  gap; with `pad`, where `.bt_flash` ends, which itself follows `.text`:
+  see "The Bluetooth controller's code in flash"), each function with
+  its literal pool. Being its own output
   section, its literals are never shared with other code. A third
   place, `ram`, puts a line in executable RAM instead (`.rwtext_hot`,
   after `.rwtext.wifi`); no line uses it now (options B and C under
@@ -644,7 +646,8 @@ flash, the **hot block**, placed right after all other flash code:
   literal a block function loads must be inside the block, the parts
   must be above the same floors, the window part at most 512 cache
   lines and the block at most 1,024, and the block must follow `.text`
-  without a gap. Its last line gives the sizes and the cache lines
+  without a gap (with `pad`: follow `.bt_flash`, which must follow
+  `.text`). Its last line gives the sizes and the cache lines
   left. `check.sh` runs it on the owner's builds with the gamepad (two
   cores and one, each with and without `boot-gather`). When an esp-hal
   update or a refactor renames, inlines or adds a function on the path,
@@ -978,7 +981,7 @@ flash tool's image size):
 | `.bss` (DRAM, includes the console, 46,336, all zero at start) | 68,416 |
 | stack (DRAM, the rest up to 0x3FFE0000) | 118,208; deepest use seen at start 9,968 |
 | heap (DRAM 0x3FFE7E30 up to the data slot) | 49,616, none used |
-| game code slot (IRAM 0x4009_2000 to 0x400A_0000) | 57,344 |
+| game code slot (IRAM 0x4009_2000 to 0x400A_0000) | 57,344 (since 2026-11-28: 0x4008_C000 to 0x400A_0000, 81,920; see "The Bluetooth controller's code in flash") |
 | game data slot (DRAM 0x3FFF_4000) | 49,152 |
 
 Before the input, touch and backlight work (same day): `.text`
@@ -996,7 +999,11 @@ Code RAM (IRAM) left between the console's RAM code and the code slot:
 `store` (round 5): 53,044; with radio-fit and `store` 1,212. Round 6
 (the scanline read now in RAM, part of the radio's set-up code in RTC
 fast memory): 52,608 for the owner's build, 8,260 with `pad` and
-`store` (see "The gamepad radio (pad)").
+`store` (see "The gamepad radio (pad)"). Since 2026-11-28 the code slot
+is 80 KB at 0x4008_C000, so only 49,152 bytes lie below it; with `pad`
+the Bluetooth controller's code runs from flash, and the owner's build
+with the gamepad leaves 16,976 (`iram_left=16976`), of which 8,192 are
+kept for WiFi (see "The Bluetooth controller's code in flash").
 
 ### Handover check, 2026-11-17 (the owner's test build)
 
@@ -1188,11 +1195,19 @@ The slot numbers come from one place, `game_api::layout`: build.rs
 writes the linker's numbers from it (`write_linker_symbols`), and
 `games/build-chip.sh` links the games with the same text. At start-up
 the firmware reads the slots back from the linker's symbols, compares
-them with the loader's `Slots::CONSOLE`, and logs one line:
+them with the loader's `Slots::CONSOLE`, and logs one line (on the
+board since 2026-11-28, the 80 KB code slot; until then it said `code
+0x40092000 + 57344 bytes`):
 
 ```text
-INFO - game slots ok: code 0x40092000 + 57344 bytes, spill 0x400a0000 + 49152 bytes, data 0x3fff4000 + 49152 bytes (linker = game_api::layout)
+INFO - game slots ok: code 0x4008c000 + 81920 bytes, spill 0x400a0000 + 49152 bytes, data 0x3fff4000 + 49152 bytes (linker = game_api::layout)
 ```
+
+A game file built for the 56 KB slot is refused by today's firmware
+with GAME FOR OTHER CODE SLOT (and a new one by an older firmware):
+rebuild every game (`games/build-chip.sh`) when the slot moves. A
+firmware with `demo-card` holds the games it was built with, so it is
+always consistent with itself.
 
 If they differ, it logs `game slots DIFFER` and every start is refused
 (GAME SLOTS NOT READY). The spill (code past the code slot) is in
@@ -1207,7 +1222,8 @@ If they differ, it logs `game slots DIFFER` and every start is refused
   FILE or GAME FOR OTHER CODE SLOT; a missing file shows GAME NOT FOUND.
 - **End** (`Board::end_game`): both slots are set to zero (code word by
   word). Chosen over "forget only" because it costs 1.09 ms once per
-  game, nothing of one game is left for the next, and a stray jump into
+  game (measured with the 56 KB code slot; the 80 KB one has not been
+  timed), nothing of one game is left for the next, and a stray jump into
   the code slot meets the all-zero word, which is ILL (illegal
   instruction) on this core, instead of old code. A load that failed
   after writing also wipes, and so does start-up. `boardctl text z`
@@ -1246,7 +1262,8 @@ probe on the board" at the end of this section.
 
 ### In plain words
 
-A game's code may run on past the 56 KB code slot, from 0x400A0000 (the
+A game's code may run on past the code slot (80 KB since 2026-11-28,
+56 KB when the spill was made), from 0x400A0000 (the
 **spill**, `game_api::layout::CODE_SPILL_ADDR`). That address range is
 SRAM1 seen from the instruction bus: the same RAM as the data slot
 (0x3FFF4000..0x40000000), but from its top down and in reverse word
@@ -1263,6 +1280,10 @@ order was seen to hold on the board (mirror check ok, 2026-11-22).
   Games that fit the code slot are byte-identical to before.
 - The spill, like the code slot, is only read and written as whole
   aligned 32-bit words (src/games.rs).
+- No game uses the spill today. With the 56 KB slot MERCATOR, PROTO3D
+  and DRIVE3D did (18,628, 15,824 and 4,252 bytes past the slot); since
+  the slot grew to 80 KB (2026-11-28) each fits it. The spill is still
+  there and still checked at every start-up.
 
 ### What the firmware does
 
@@ -1300,10 +1321,11 @@ order was seen to hold on the board (mirror check ok, 2026-11-22).
 ### Log lines
 
 Start-up (measured on the board, 2026-11-22: the mirror check takes
-1,919 us, the wipe 1,095 us):
+1,919 us, the wipe 1,095 us; the first line as it reads since the 80 KB
+code slot, 2026-11-28):
 
 ```text
-INFO - game slots ok: code 0x40092000 + 57344 bytes, spill 0x400a0000 + 49152 bytes, data 0x3fff4000 + 49152 bytes (linker = game_api::layout)
+INFO - game slots ok: code 0x4008c000 + 81920 bytes, spill 0x400a0000 + 49152 bytes, data 0x3fff4000 + 49152 bytes (linker = game_api::layout)
 INFO - game slots: spill mirror ok, 12288 words, I 0x400a0000 = D 0x3ffffffc, in N us
 INFO - game slots wiped in N us; spill words not zero after wipe: 0
 ```
@@ -1323,7 +1345,10 @@ data slot (word ..., expected D ...)` instead; a wrong write step prints
 `... writing I ... did not change D ...; up to 3 words written on the
 instruction side`.
 
-Games (numbers MEASURED ON THE PC from the files; times are the board's):
+Games (numbers MEASURED ON THE PC from the files; times are the board's;
+the four test files were built for the 56 KB code slot of 2026-11-22,
+when the most code was 106,496 bytes; today's firmware refuses them
+with GAME FOR OTHER CODE SLOT, and today's most is 131,072):
 
 ```text
 INFO - game SPILL: started, file 70180 bytes in N us (code 16672 words, 2336 past the slot, data 3456 bytes, zeroed 36324), entry 0x... opened in N us
@@ -1433,7 +1458,7 @@ no port) on 2026-11-22, with MERCATOR's first flash part.
 ### In plain words
 
 A game may keep part of its code and constant data in the firmware's
-flash instead of in the 56 KB code slot and the 48 KB data slot. The
+flash instead of in the 80 KB code slot and the 48 KB data slot. The
 game lists those functions and constants in `games/<name>/flash.list`;
 `games/build-chip.sh` links it twice, cuts the listed parts out of the
 game file and writes them as `flash/<NAME>/CODE.BIN` and `RO.BIN`
@@ -1934,10 +1959,13 @@ the loop round to `poll` but never make the console step.
 
 ### Code RAM
 
-The radio's libraries need about 47.9 KB of executable RAM, which left
+The radio's libraries needed about 47.9 KB of executable RAM while the
+controller's code was in RAM (until 2026-11-28), which left
 only 1,212 bytes below the game's code slot with `store` (round 5). The
-slots stay where they are (code 56 KB at 0x4009_2000, data 48 KB at
-0x3FFF_4000); 0x4007_8000 (the second core's cache area) is not used.
+slots stayed where they were (code 56 KB at 0x4009_2000, data 48 KB at
+0x3FFF_4000; since 2026-11-28 the code slot is 80 KB at 0x4008_C000,
+see "The Bluetooth controller's code in flash" below); 0x4007_8000 (the
+second core's cache area) is not used.
 Instead, `rtc-fast-phy.x` moves the radio chip's set-up code (libphy's
 `.phyiram` code and the `.iram1` code of phy_chip_v7.o, 7,636 bytes)
 into the RTC fast memory: 8 KB of executable RAM at 0x400C0000 that
@@ -1949,7 +1977,9 @@ load` in its log). Two ASSERTs stop the build if the part grows past
 used.
 
 Executable RAM, 0x40080000 up to the code slot (73,728 bytes), default
-features with `pad` (and `store`), from the linker map and the symbols:
+features with `pad` (and `store`), from the linker map and the symbols,
+round 6 (the 56 KB slot, the controller's code still in RAM; today's
+numbers are in "The Bluetooth controller's code in flash" below):
 
 | part | bytes | what | must it be in RAM? |
 |---|---|---|---|
@@ -1963,7 +1993,7 @@ features with `pad` (and `store`), from the linker map and the symbols:
 | - esp-phy | 773 | critical sections for libphy | yes: called with interrupts off |
 | - flash writes | 2,713 | ROM flash routines 1,950 (C), esp-storage 763 | yes: run with the flash cache off |
 | - interrupt entry, context save, the rest | about 3,200 | xtensa-lx-rt and esp-hal trampolines, console 235 | yes |
-| `.rwtext.wifi` | 40,368 | the controller library btdm (about 33,100: baseband interrupts, event scheduling, link control) and the rest of libphy (7,000, used at calibration) | btdm: yes (vendor-placed, timing-critical); the rest of libphy would fit nowhere else (RTC fast has 556 bytes left) |
+| `.rwtext.wifi` | 40,368 | the controller library btdm (about 33,100: baseband interrupts, event scheduling, link control) and the rest of libphy (7,000, used at calibration) | btdm: Espressif places it there; since 2026-11-28 it runs from flash (`.bt_flash`); the rest of libphy would fit nowhere else (RTC fast has 556 bytes left) |
 | RTC fast (not in this RAM) | 7,636 | libphy `.phyiram` and phy_chip_v7.o `.iram1` | moved |
 | **left before the code slot** | **8,260** | was 1,212 | |
 
@@ -2005,6 +2035,114 @@ reads in some layouts); since 2026-11-18 they are in the hot block
 ("The timed paths and the flash cache"). The boot log's `panel:` line
 (`fastest_read_us=`, `calibrated=`) shows at once if a later layout
 hits the read anyway.
+
+### The Bluetooth controller's code in flash
+
+Since 2026-11-28 (the owner's decision), in every build with `pad`;
+there is no switch. It is what made room for the 80 KB game code slot
+(0x4008_C000 to 0x400A_0000, `game_api::layout`; 56 KB at 0x4009_2000
+before).
+
+**What moved, and how.** esp-hal puts the `.iram1` code of the
+controller's closed library (`libbtdm_app.a`) into executable RAM
+(`.rwtext.wifi`): 33,110 bytes in the owner's build with the gamepad.
+build.rs (`bt_flash`) links it into flash instead, in an output section
+of its own, `.bt_flash`, right after `.text` and before the hot block
+(`.text_hot`). It is written into the generated `hot-block.x`, so the
+order of the two sections is certain, and `hot-check.py` checks it
+(`.bt_flash` right after `.text`, the hot block right after
+`.bt_flash`). Each of the two has its own `SECTIONS ... INSERT` there:
+with both in one, GNU ld (binutils 2.46) left its section list circular
+in some feature sets and the link never ended, without a message (seen
+on the one-core set `demo-card,touch,link,tour,store,pad`, 2026-11-29).
+The radio's set-up library (`libphy.a`, 7,024 bytes)
+stays in RAM. Two checks stop the link (message starting `BT FLASH:`):
+`.bt_flash` under 29,799 bytes (nine tenths of what the code took in
+RAM; in flash it only grows, as its calls to the ROM and to RAM can no
+longer be short ones), or `.rwtext.wifi` at 7,296 bytes or more. Either
+means that the library's member or section names changed and some of
+its code stayed in RAM unnoticed; the second can also mean that another
+library brought `.iram1` code of its own. A firmware with `pad` that kept the
+code in RAM would not link with the 80 KB slot. Builds without `pad`
+have no `.bt_flash`.
+
+**Why it is safe.** Flash code must never run while the flash cache is
+off. The console's flash writes and erases (`store`, src/flash_store.rs)
+run with the first core's interrupts off and the second core parked
+(`Held` in src/core2.rs), and the controller's interrupts are all level
+1 on the first core, so none of its code can start during one. Settings
+saves with the pad connected: 0 failed, the link kept.
+
+**Executable RAM** (0x40080000 to 0x400A0000, 131,072 bytes), the
+owner's build with the gamepad
+(`demo-card,touch,link,store,pad,core2,boot-gather,game-flash,pair`),
+MEASURED from the built firmware and the boot log, 2026-11-28:
+
+| part | bytes | before (56 KB slot, controller code in RAM) |
+|---|---|---|
+| `.vectors` | 1,024 | 1,024 |
+| `.rwtext` (the console's RAM code) | 24,128 | 24,128 |
+| `.rwtext.wifi` (the radio) | 7,024 (`libphy.a` only) | 40,368 |
+| left below the code slot | 16,976 (8,192 of it the WiFi reserve, 8,784 beyond it) | 8,208 |
+| game code slot | 81,920 | 57,344 |
+
+So 33,344 bytes of executable RAM came free (40,368 - 7,024).
+`.bt_flash` is 33,384 bytes in flash. The hot block did not change
+size (20,924 bytes: present part 7,272, window part 13,652; hot-check
+passes). App 2,002,400 bytes of the 4,063,232-byte partition
+(49.28 %). Data RAM did not change: heap 49,616 bytes, 9,676 free after
+the radio started; stack deepest use 17,120 of 28,096. The boot log:
+
+```text
+INFO - game slots ok: code 0x4008c000 + 81920 bytes, spill 0x400a0000 + 49152 bytes, data 0x3fff4000 + 49152 bytes (linker = game_api::layout)
+mem when=start ... rwtext_end=0x40087db0 code_slot=0x4008c000 iram_left=16976 data_slot=0x3fff4000
+```
+
+and, as before, `panel: ... fastest_read_us=17 ... calibrated=true`,
+`SPI Speed      : 80MHz` and the pairing area's CRC unchanged.
+
+**Measured on the board** (two cores, the owner's pad, 2026-11-28, with
+the 56 KB slot still in place: the controller's code in flash against
+the same build with it in RAM). Late pictures, the pad connected and
+left alone, keys over the cable:
+
+| game | code in RAM | code in flash |
+|---|---|---|
+| MERCATOR | 5 of 8,528 | 2 of 8,680 |
+| HAIRPIN | 0 of 2,727 | 0 of 2,727 |
+| CAMBER | 3 of 4,479 | 3 of 4,479 |
+| CAMBER, the owner's own races | 3 of 23,184 | 2 of 16,891 |
+
+The pad link, the same in both builds: 0 drops, 0 undecoded reports,
+longest gap about 300 ms.
+
+**The cost.** The console's step is 4 to 7 % longer while a real pad
+sends reports (average: MERCATOR 4,515 to 4,843 us, HAIRPIN 4,915 to
+5,253, CAMBER 11,668 to 12,205), about 1 % without a pad.
+
+**Not Espressif's configuration.** Espressif keeps this code in RAM
+and has no flash variant of the library for the original ESP32 (it has
+one for newer chips). Running it from flash is this project's own
+choice, made on the measurements above.
+
+**Not measured:** one core with the gamepad. There the controller's
+interrupts now run flash code on the core that also sends the picture;
+the owner wants no more work on one core (since 2026-11-19).
+
+**The WiFi reserve.** WiFi is not in the firmware; nothing of it is
+built. build.rs keeps room for it: `WIFI_CODE_RESERVE` (8 KB, 8,192
+bytes), written as the linker symbol `CYD_WIFI_CODE_RESERVE` into
+`game-slot-addresses.x`. `game-slots.x` stops the link (message
+starting `WIFI RESERVE:`) when the console's own RAM code (`.rwtext`,
+`.rwtext.wifi`) leaves less than that below the code slot, and the
+generated `hot-block.x` does the same with the hot block's RAM lines
+counted in (`_cyd_iram_end`). The 8 KB:
+the `.iram1` code of `libpp.a` and `libnet80211.a` (2,149 bytes) and of
+`libcoexist.a` (3,921 bytes; it shares the radio with Bluetooth),
+MEASURED from the archives of esp-wifi-sys-esp32 0.3.0 (all that
+Espressif's own build keeps in RAM whatever its options), plus about
+1.0 to 1.6 KB of driver code around it (ESTIMATE). No WiFi build has
+been linked.
 
 ### Data RAM and start-up (pad build)
 
@@ -2705,7 +2843,10 @@ back.
   still holds the old link, is the owner's next test.
 - With `pad` the tour showed more late windows than without (one run
   each, see "With the host"); not checked further.
-- With `pad`, 8,260 bytes of code RAM are left below the game code slot.
+- With `pad`, 8,260 bytes of code RAM were left below the game code
+  slot (round 6). Since 2026-11-28 (the controller's code in flash, the
+  80 KB slot) the owner's build with the gamepad leaves 16,976, of which
+  8,192 are kept for WiFi ("The Bluetooth controller's code in flash").
   A host in Rust runs from flash and does not need it; it is for
   esp-hal or esp-rtos code that must be in RAM.
 - The load test's crossed windows (9 in 5 minutes) are at the top of the

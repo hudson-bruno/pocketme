@@ -87,7 +87,7 @@ SECTIONS
      * is one object file, and the linker then puts all of its literal
      * pools first and all functions after them (seen in the map file).
      * That is fine: `l32r` reaches 256 KB backwards and the code slot and
-     * the spill together are 104 KB. More than 256 KB of code would need
+     * the spill together are 128 KB. More than 256 KB of code would need
      * the pools interleaved. A function may cross from the slot into the
      * spill: the instruction bus sees one unbroken range of addresses. */
     *(.literal .literal.* .text .text.*)

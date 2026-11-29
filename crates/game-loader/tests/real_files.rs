@@ -11,7 +11,12 @@
 //! that holds them loads it.
 //!
 //! At the end: the spill probe's files (experiments/spill-probe), whose
-//! code runs on past the code slot into the spill (stage 1). They come
+//! code runs on past the code slot into the spill (stage 1). The probe
+//! was sized for the 56 KB code slot (2026-11-22): files built then are
+//! refused by today's slot, and built again its SPILL file (66,688 bytes
+//! of code) no longer reaches past the 80 KB slot, so the first test
+//! below fails with a message that says so until the probe's padding is
+//! made bigger. They come
 //! from SPILL_FILES_DIR, or from the folder the probe's README builds
 //! them into (boards/cyd/target/spill-probe/chip-games/files). Those
 //! tests print a note and check nothing when the files are not there:
@@ -300,9 +305,12 @@ fn the_spill_probes_load_byte_for_byte_as_linked() {
         let (got, card, fake) = load_file(&file);
         let loaded = got.unwrap_or_else(|e| panic!("{name}: {e:?}"));
         let h = loaded.header();
-        let spill = h.code_size - Slots::CONSOLE.code_size;
         // A probe: its code really is past the slot.
-        assert!(spill > 0, "{name}: no code past the code slot");
+        let spill = h
+            .code_size
+            .checked_sub(Slots::CONSOLE.code_size)
+            .filter(|&spill| spill > 0)
+            .unwrap_or_else(|| panic!("{name}: no code past the code slot"));
         // Every byte the linker placed is where the chip would run it
         // from; the spill's bytes are read through the mirror.
         assert_matches_elf(name, &fake, &elf);

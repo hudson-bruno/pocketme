@@ -206,8 +206,16 @@ what the compiler and linker made.
   [boards/cyd/hot-check.py](../boards/cyd/hot-check.py) checks a built
   firmware: every listed function found and in its part of the block,
   no flash call out of the block from the timed paths except panics,
-  the literals inside it, and its size in cache lines. The last line of
-  its output is the summary and ends `ok` or `FAILED`.
+  the literals inside it, and its size in cache lines; in a build with
+  the gamepad it also expects the Bluetooth controller's code
+  (`.bt_flash`) right between the other flash code and the block. The
+  last line of its output is the summary and ends `ok` or `FAILED`.
+- **The link itself.** The firmware's linker scripts stop the link when
+  the console's RAM code or heap would reach a game slot, when the
+  console's RAM code leaves less than the 8 KB kept free for a WiFi
+  driver below the code slot (`WIFI RESERVE`), and, with the gamepad,
+  when the Bluetooth controller's code did not all go to flash
+  (`BT FLASH`).
 - **The firmware's flash windows for games.**
   [boards/cyd/game-flash-check.py](../boards/cyd/game-flash-check.py)
   checks that the windows sit where `game_api::layout` says and hold
@@ -284,8 +292,10 @@ The board is judged through its own serial port.
 - **The log.** At start the firmware logs what matters for the
   layout: the `panel:` line (after any change to the memory layout it
   must say `fastest_read_us=17` and `calibrated=true`), the line
-  `game slots ok: code 0x40092000 + 57344 bytes, ...` that compares
-  the linker's slots with the loader's, and, with the settings store or
+  `game slots ok: code 0x4008c000 + 81920 bytes, ...` that compares
+  the linker's slots with the loader's, the `mem when=start` line with
+  `iram_left=` (the executable RAM left below the code slot: 16976 in
+  the owner's build with the gamepad, 2026-11-28), and, with the settings store or
   the gamepad, the CRC-32 of the saved pairing area, which shows the
   area unchanged without ever reading it to the PC. Every 30 seconds it
   logs its measurements (`perf`, `card`, `screen`, `mem`); the `send`

@@ -33,7 +33,10 @@ INCLUDE game-slot-addresses.x
 SECTIONS
 {
   /* Executable RAM. The console's own RAM code (.vectors, .rwtext,
-   * .rwtext.wifi) starts at 0x40080000 and must end before this. */
+   * .rwtext.wifi) starts at 0x40080000 and must end before this, with
+   * CYD_WIFI_CODE_RESERVE bytes to spare: room kept for the WiFi driver,
+   * which is not in the firmware yet (build.rs WIFI_CODE_RESERVE, which
+   * writes the number into game-slot-addresses.x beside the slots). */
   .game_code GAME_CODE_ORIGIN (NOLOAD) :
   {
     _game_code_slot_start = ABSOLUTE(.);
@@ -69,6 +72,8 @@ INSERT AFTER .dram2_uninit;
 
 ASSERT(_rwtext_end <= GAME_CODE_ORIGIN,
        "GAME SLOT: the console's own RAM code (.rwtext, .rwtext.wifi) has grown into the game's code slot. Shrink the console or move the slot (every game must then be rebuilt).")
+ASSERT(_rwtext_end + CYD_WIFI_CODE_RESERVE <= GAME_CODE_ORIGIN,
+       "WIFI RESERVE: the console's own RAM code (.rwtext, .rwtext.wifi) leaves less executable RAM below the game's code slot than is kept for the WiFi driver (build.rs WIFI_CODE_RESERVE). Shrink the console's RAM code, or change the reserve on the owner's word.")
 ASSERT(GAME_CODE_ORIGIN + GAME_CODE_LENGTH <= 0x400A0000,
        "GAME SLOT: the game's code slot runs past the end of the executable RAM (0x400A0000).")
 ASSERT(ADDR(.dram2_uninit) + SIZEOF(.dram2_uninit) <= GAME_DATA_ORIGIN,

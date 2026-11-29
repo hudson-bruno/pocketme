@@ -340,13 +340,20 @@ are generated from it):
 
 | | Address | Size |
 |---|---|---|
-| Code slot, in the chip's executable RAM | `0x4009_2000` | 56 KB (57,344 bytes) |
+| Code slot, in the chip's executable RAM | `0x4008_C000` | 80 KB (81,920 bytes) |
 | Data slot, in ordinary RAM | `0x3FFF_4000` | 48 KB (49,152 bytes) |
-| Executable RAM left below the code slot for the console and the radio | `0x4008_0000` | 73,728 bytes |
+| Executable RAM left below the code slot for the console and the radio | `0x4008_0000` | 49,152 bytes |
+
+The code slot was 56 KB at `0x4009_2000` until 2026-11-28. It grew to
+80 KB when the Bluetooth controller's RAM code (33 KB, from Espressif's
+closed library) moved into flash in every firmware with the radio; 8 KB
+of the executable RAM below the slot is kept free for a WiFi driver,
+which is not in the firmware (the firmware's link stops if the
+console's own RAM code takes that room).
 
 A game's code may run on past the code slot into the unused top of the
-data slot, up to 106,496 bytes of code in all, as long as code and
-data do not meet. One game, MERCATOR, also keeps part of itself in
+data slot, up to 131,072 bytes of code in all, as long as code and
+data do not meet; no game needs that today. One game, MERCATOR, also keeps part of itself in
 the firmware's own flash. The console calls the game, never the other
 way round (except `abort`, which a game calls to stop on an error): the
 game does one frame of work in `update` and returns.

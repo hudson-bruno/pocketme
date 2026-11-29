@@ -559,7 +559,7 @@ Only the real board can answer these:
 - **Memory**: the PC has plenty. A game that runs out of the chip's
   RAM still runs here. The same goes for a game's size: here a game is
   linked in, so its code and data have no slots. On the chip, code and
-  data together must fit in 104 KB, and code past the 56 KB code slot
+  data together must fit in 128 KB, and code past the 80 KB code slot
   takes the top of the 48 KB data slot, shared with the data (stage 1;
   games/README.md, "Code past the code slot"). Only `games/build-chip.sh`
   and the console's loader judge that, and that such code runs was
@@ -584,7 +584,7 @@ Only the real board can answer these:
 ```
 
 It first builds every game in `games/` for the chip and checks that it
-fits its slots (`games/build-chip.sh`: code at most 56 KB plus what
+fits its slots (`games/build-chip.sh`: code at most 80 KB plus what
 runs on into the data slot, and that part plus the data at most 48 KB,
 from crates/game-api's `layout`; the sizes are printed). Then it runs, for every new crate and
 every game: the format check, clippy with warnings as errors, and the

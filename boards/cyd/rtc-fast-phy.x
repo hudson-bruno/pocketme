@@ -1,11 +1,13 @@
 /* Radio builds only (build.rs adds it with the pad feature).
  *
  * The radio library's own RAM code goes into the executable RAM below
- * the game's code slot (esp-hal's .rwtext.wifi). With the radio there is
- * almost no room left in that RAM. This file moves part of the radio
- * chip's set-up code (libphy: its .phyiram code and the .iram1 code of
- * phy_chip_v7.o, about 7.6 KB) into the RTC fast memory instead: 8 KB of
- * executable RAM at 0x400C0000 that nothing else in this firmware uses.
+ * the game's code slot (esp-hal's .rwtext.wifi). That RAM is short: the
+ * game's code slot takes most of it, and what is left below the slot is
+ * kept for the WiFi driver (build.rs WIFI_CODE_RESERVE). This file moves
+ * part of the radio chip's set-up code (libphy: its .phyiram code and
+ * the .iram1 code of phy_chip_v7.o, about 7.6 KB) into the RTC fast
+ * memory instead: 8 KB of executable RAM at 0x400C0000 that nothing
+ * else in this firmware uses.
  * It is neither the game slot nor the second core's cache area.
  *
  * Rules of that memory, and how they are kept:

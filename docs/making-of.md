@@ -29,13 +29,16 @@ rules are in [games.md](games.md) and
 [games/README.md](../games/README.md). Four words come back below:
 
 - **The slots.** A game file is copied into two fixed places in RAM: a
-  code slot of 56 KB (57,344 bytes) in the chip's instruction RAM and a
-  data slot of 48 KB (49,152 bytes). Together that is 106,496 bytes.
-  "Room left" in the tables below counts what is free in both.
-- **The spill.** A game whose code is longer than 56 KB may run on into
-  the top of the data slot, which is the same memory seen from the
-  instruction bus. Code there, plus the game's data, must fit in 48 KB.
-  Three games use it: MERCATOR, PROTO3D and DRIVE3D.
+  code slot of 80 KB (81,920 bytes) in the chip's instruction RAM and a
+  data slot of 48 KB (49,152 bytes). Together that is 131,072 bytes.
+  "Room left" in the tables below counts what is free in both. Until
+  2026-11-28 the code slot was 56 KB (57,344 bytes, 106,496 in all); it
+  grew when the Bluetooth controller's RAM code moved into flash.
+- **The spill.** A game whose code is longer than the code slot may run
+  on into the top of the data slot, which is the same memory seen from
+  the instruction bus. Code there, plus the game's data, must fit in
+  48 KB. With the 56 KB slot three games used it (MERCATOR, PROTO3D and
+  DRIVE3D); with the 80 KB slot none needs it.
 - **The flash part.** MERCATOR alone keeps part of its code and constants
   in two reserved windows of the firmware's own flash (128 KB for code,
   64 KB for read-only data). A new build of that game needs a new
@@ -51,7 +54,7 @@ rules are in [games.md](games.md) and
 flowchart LR
   src["One game source"] --> sim["Linked into the PC simulator"]
   src --> chip["Built as a game file for the chip"]
-  chip --> code["Code slot, 56 KB"]
+  chip --> code["Code slot, 80 KB"]
   chip --> spill["Spill, the top of the data slot"]
   chip --> data["Data slot, 48 KB"]
   chip --> flash["Flash part, MERCATOR only"]
@@ -65,7 +68,8 @@ near and filled. There is no depth buffer: what is drawn last is in
 front (the painter's order). Lengths are kept in 1/256 m and angles in
 1/65536 of a turn ([crates/game-3d/README.md](../crates/game-3d/README.md)).
 
-Sizes below are built sizes, measured on the PC on 2026-11-23. Board
+Sizes below are built sizes, measured on the PC on 2026-11-28 for the
+80 KB code slot; limits that the 56 KB slot set carry their date. Board
 numbers carry their date. The target is 30 pictures a second; MAX, the
 top detail level of PROTO3D and DRIVE3D, is sized for an average of 24
 a second (41.67 ms), an average and not a ceiling ([decisions.md](decisions.md)).
@@ -112,16 +116,16 @@ with the gamepad, and touch alone can fly a race.
   shared library existed, a step took 17,871 µs with the checks and
   10,418 µs without.
 
-**Limits.** Only 3,520 bytes of the code slot are left (2026-11-23). The
-title screen's live backdrop took most of the 10,392 there were the day
-before. At HIGH a picture has 462 triangles on average and 662 at worst
+**Limits.** With the 56 KB code slot only 3,520 bytes of it were left
+(2026-11-23); the title screen's live backdrop took most of the 10,392
+there were the day before. The 80 KB slot leaves 28,096 (2026-11-28). At HIGH a picture has 462 triangles on average and 662 at worst
 (measured on the PC).
 
 | What | Value |
 |---|---|
 | Code | 53,824 bytes |
-| Data | 19,540 bytes |
-| Room left | 33,132 bytes |
+| Data | 19,620 bytes |
+| Room left | 57,628 bytes |
 | On the board | at the 60 setting and HIGH detail: 59.7 pictures a second over 8 s of thrust, 58.9 over 20 s of driving, which is the panel's own limit (2026-11-23); at 30: 10.92 ms a step standing, 10.30 ms over 8 s of thrust (2026-11-22) |
 | Detail levels | LOW (16 segments), MID (24), HIGH (32, default) |
 
@@ -179,8 +183,10 @@ before a storm.
   against about 530 for a trade jump (on the PC; it measures the rules,
   not how hard a landing is for a person).
 
-**Limits.** MERCATOR has the least room of any game: 2,816 bytes in the
-slots, and 844 bytes of code left in its flash part (81,076 of 81,920).
+**Limits.** MERCATOR has the least room of any game: 26,992 bytes in
+the slots since the code slot grew to 80 KB (2,816 with the 56 KB slot,
+2026-11-23), and 844 bytes of code left in its flash part (81,076 of
+81,920).
 The planet's inner loops ran at half speed from flash, so 19 of them
 were moved back to RAM (about 11,400 bytes), and the docked screens went
 to flash to pay for it. Before it had a flash part it was down to 660
@@ -191,9 +197,9 @@ those numbers are kept outside the repository.
 
 | What | Value |
 |---|---|
-| Code | 75,972 bytes, 18,628 past the code slot |
-| Data | 27,708 bytes |
-| Room left | 2,816 bytes |
+| Code | 75,972 bytes, none past the code slot (18,628 with the 56 KB slot) |
+| Data | 28,108 bytes |
+| Room left | 26,992 bytes |
 | Flash part | code 81,076 of 81,920 bytes, constants 25,732 of 32,768 |
 | On the board | 59.99 pictures a second in flight, worst step 7.86 ms (2026-11-22); at the starting settings (HIGH, CHASE, 60) 59.99 in flight, 4.5 ms a step on average (2026-11-23); a fight not measured; the planet timed at its three detail levels at 30, the planet's only rate (numbers kept outside the repository) |
 | Detail levels | LOW, MID, HIGH (default); 30 or 60 (default) pictures a second |
@@ -240,8 +246,8 @@ before that. CAMBER's README quotes KESTREL's board steps as 6.1, 7.0 and
 | What | Value |
 |---|---|
 | Code | 40,868 bytes |
-| Data | 20,796 bytes |
-| Room left | 44,832 bytes |
+| Data | 20,916 bytes |
+| Room left | 69,288 bytes |
 | On the board | HIGH at the 60 setting: 59.5 pictures a second on one core, 59.8 on two (2026-11-18); 59.99 on two over 11 s of mission 1 (2026-11-23) |
 | Detail levels | LOW, MID, HIGH (default) |
 
@@ -285,8 +291,8 @@ the second largest of the set, after BENCH.
 | What | Value |
 |---|---|
 | Code | 32,040 bytes |
-| Data | 40,036 bytes |
-| Room left | 34,420 bytes |
+| Data | 40,124 bytes |
+| Room left | 58,908 bytes |
 | On the board | level 4 at the 60 setting, two cores: LIGHT 60.0, HEAVY 59.8 pictures a second; one core 59.9 and 53.2 (2026-11-18); level 1 HEAVY on two cores: 58.7 turning on the spot, 60.0 walking (2026-11-23) |
 | Detail levels | LIGHT, NORMAL, HEAVY (default) |
 
@@ -329,9 +335,9 @@ HIGH and MAX with the ford's spray have not been timed on the board.
 
 | What | Value |
 |---|---|
-| Code | 61,596 bytes, 4,252 past the code slot |
-| Data | 36,892 bytes |
-| Room left | 8,008 bytes |
+| Code | 61,596 bytes, none past the code slot (4,252 with the 56 KB slot) |
+| Data | 37,068 bytes |
+| Room left | 32,408 bytes |
 | On the board | step average standing: LOW 6.58, MID 10.49, HIGH 17.21, MAX 26.36 ms; all held 29.99 to 30.09 pictures a second (2026-11-22) |
 | Detail levels | LOW, MID, HIGH (start), MAX |
 
@@ -371,9 +377,9 @@ played with the gamepad; taps work only in the AREAS menu.
 - A meadow of grass over the ground was tried and dropped: the author
   found it too busy (2026-11-22). The three-tier trees and the grass
   hanging over edges stayed.
-- The game must keep at least 4,000 bytes of room. Flower patches left
-  3,348 and a light meadow 1,960 (measured on chip builds, 2026-11-22),
-  so neither went in.
+- The game had to keep at least 4,000 bytes of room. With the 56 KB
+  code slot, flower patches left 3,348 and a light meadow 1,960
+  (measured on chip builds, 2026-11-22), so neither went in.
 
 **Limits.** Its restart stack frame, 13,792 bytes, is the largest of any
 game, against a limit of 16,384. Only ISLAND was measured on the board;
@@ -381,9 +387,9 @@ MACHINES, SAIL and STONE were not.
 
 | What | Value |
 |---|---|
-| Code | 73,168 bytes, 15,824 past the code slot |
-| Data | 28,428 bytes |
-| Room left | 4,900 bytes |
+| Code | 73,168 bytes, none past the code slot (15,824 with the 56 KB slot) |
+| Data | 28,604 bytes |
+| Room left | 29,300 bytes |
 | On the board | ISLAND, step average: LOW 7.22, MID 11.41, HIGH 18.24, MAX 23.74 ms; 29.99 to 30.01 pictures a second, one view 29.63 (2026-11-22) |
 | Detail levels | LOW, MID, HIGH (start), MAX |
 
@@ -421,8 +427,8 @@ behind the choice of two cores; the firmware README has the table.
 | What | Value |
 |---|---|
 | Code | 37,604 bytes |
-| Data | 12,484 bytes |
-| Room left | 56,408 bytes |
+| Data | 12,588 bytes |
+| Room left | 80,880 bytes |
 | On the board | 60 setting, two cores: NORMAL 59.7, HEAVY 58.7 pictures a second (2026-11-18); HEAVY again 58.9 over about 21 s of a race (2026-11-23) |
 | Detail levels | LIGHT, NORMAL, HEAVY (default) |
 
@@ -456,8 +462,8 @@ been measured; the wide rooms and SMOOTH have not.
 | What | Value |
 |---|---|
 | Code | 19,460 bytes |
-| Data | 8,556 bytes |
-| Room left | 78,480 bytes |
+| Data | 8,628 bytes |
+| Room left | 102,984 bytes |
 | On the board | room 1, STEP, 60: 59.99 pictures a second, 4.6 ms a step on average (2026-11-23, one scripted run) |
 | Detail levels | none; SCROLL STEP or SMOOTH, RATE 30 or 60 |
 
@@ -494,8 +500,8 @@ been measured; FOLLOW has not.
 | What | Value |
 |---|---|
 | Code | 28,512 bytes |
-| Data | 9,572 bytes |
-| Room left | 68,412 bytes |
+| Data | 9,652 bytes |
+| Room left | 92,908 bytes |
 | On the board | level 1, STILL, 60: 59.99 pictures a second, 4.2 ms a step on average (2026-11-23, one scripted run) |
 | Detail levels | none; VIEW STILL or FOLLOW, RATE 30 or 60 |
 
@@ -530,8 +536,8 @@ measured; four players and the WILD table have not.
 | What | Value |
 |---|---|
 | Code | 35,308 bytes |
-| Data | 7,620 bytes |
-| Room left | 63,568 bytes |
+| Data | 7,700 bytes |
+| Room left | 88,064 bytes |
 | On the board | a match against the computer at 60: 59.99 pictures a second counting the frames back to back (59.73 with its one pause of more than 0.1 s), 2.3 ms a step on average (2026-11-23, one scripted run) |
 | Detail levels | none |
 
@@ -565,8 +571,8 @@ judged. The frame rate was measured on the board (the table below).
 | What | Value |
 |---|---|
 | Code | 34,500 bytes |
-| Data | 8,004 bytes |
-| Room left | 63,992 bytes |
+| Data | 8,084 bytes |
+| Room left | 88,488 bytes |
 | On the board | two players, 60 setting: 59.77 pictures a second on one core, 59.99 on two (2026-11-18); one pad against the computer on two cores: 59.99 (2026-11-23) |
 | Detail levels | none |
 
@@ -599,8 +605,8 @@ smallest code of the set.
 | What | Value |
 |---|---|
 | Code | 6,556 bytes |
-| Data | 2,348 bytes |
-| Room left | 97,592 bytes |
+| Data | 2,364 bytes |
+| Room left | 122,152 bytes |
 | On the board | 30.00 pictures a second over 10 s (2026-11-17) |
 | Detail levels | none |
 
@@ -628,7 +634,7 @@ measured on the board) is labelled "near panel pace", because there the
 panel, not the work, sets the rate: held steps read 58.83 to 58.86
 pictures a second. An overloaded step (load 108) read 47.17.
 
-**Limits.** BENCH's data, 48,836 bytes, fills its 49,152-byte slot
+**Limits.** BENCH's data, 48,924 bytes, fills its 49,152-byte slot
 almost to the top. Its ISLAND test has a known seam-crack issue that
 was not fixed in BENCH. The simulator cannot measure speed; only the
 board can.
@@ -636,8 +642,8 @@ board can.
 | What | Value |
 |---|---|
 | Code | 46,428 bytes |
-| Data | 48,836 bytes |
-| Room left | 11,232 bytes |
+| Data | 48,924 bytes |
+| Room left | 35,720 bytes |
 | On the board | fixed CITY 32 at the 60 setting held 60.01 pictures a second; CITY 128 took about 37 ms (no date given) |
 | Detail levels | the load of each test, LOW to XXL for ISLAND |
 
@@ -668,8 +674,8 @@ picture rate was not measured, since it draws only on change.
 | What | Value |
 |---|---|
 | Code | 8,000 bytes |
-| Data | 2,036 bytes |
-| Room left | 96,460 bytes |
+| Data | 2,052 bytes |
+| Room left | 121,020 bytes |
 | On the board | on demand: 297 steps, 39 pictures sent (2026-11-17) |
 | Detail levels | none |
 
@@ -682,12 +688,14 @@ More: [games/padtest/README.md](../games/padtest/README.md)
 
 ## What the games showed about the console
 
-**RAM ran out before speed did.** Two of the three games in the spill
-ended near the floor of the slots: MERCATOR with 2,816 bytes of room,
-PROTO3D with 4,900. Each new feature had to pay for itself in bytes.
-PROTO3D left out flower patches and a light meadow for lack of room.
-MERCATOR fits only because part of it lives in flash, and that part has
-844 bytes of code left.
+**RAM ran out before speed did.** With the 56 KB code slot, two of the
+three games in the spill ended near the floor of the slots: MERCATOR
+with 2,816 bytes of room, PROTO3D with 4,900 (2026-11-23). Each new
+feature had to pay for itself in bytes. PROTO3D left out flower patches
+and a light meadow for lack of room. MERCATOR fits only because part of
+it lives in flash, and that part has 844 bytes of code left. On
+2026-11-28 the Bluetooth controller's RAM code went to flash and the
+code slot grew to 80 KB, which gave every game 24,576 bytes more room.
 
 **Flash is slower than RAM.** Code in the flash part runs through the
 chip's flash cache. The planet's inner loops took twice the time from

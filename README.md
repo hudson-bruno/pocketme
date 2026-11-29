@@ -164,8 +164,9 @@ Read with care:
   depends only on the console's game kit (and, for 3D, the shared 3D
   library). For the chip it is built into its own file, checked
   (header, CRC-32) and loaded into fixed memory slots; it never touches
-  hardware. The biggest games run on past the 56 KB code slot into
-  unused data memory, and one keeps a part in the firmware's flash.
+  hardware. The code slot is 80 KB, because the Bluetooth controller's RAM
+  code runs from flash; a game may also run on past it into unused data
+  memory, and one keeps a part in the firmware's flash.
 - **Checked hard.** About 1,700 tests on the PC side, each run on two
   or three feature sets, and a firmware check that makes 154 builds
   over the feature sets and inspects the layout of the builds meant for
@@ -294,7 +295,7 @@ The longer story, with the memory map and the timing, is in
 | Sent per frame | only what changed, in at most 16 rectangles |
 | Panel refresh | about 58.7 times a second (measured on the board, 2026-11-17) |
 | Frame rate | most games let the player choose 30 or 60 pictures a second and start at 60; at 60 nine games showed 58.7 to 60.0 on the board (the table under [Why it is interesting](#why-it-is-interesting)); STARDUST and the two prototypes run at 30, and PADTEST at 30 or only on change |
-| Game memory | a 56 KB code slot and a 48 KB data slot, both in RAM; code may run on into unused data space, and one game keeps a part in the firmware's flash |
+| Game memory | an 80 KB code slot and a 48 KB data slot, both in RAM; code may run on into unused data space (no game needs it today), and one game keeps a part in the firmware's flash; 8 KB of executable RAM kept free for a WiFi driver, which is not built |
 | Input | touch, one button, and up to four players' gamepads in the game interface; one gamepad over classic Bluetooth on this board, with its accelerometer and gyroscope in Switch mode |
 | Storage | games built into the firmware, or read from the microSD card (read only; not yet tried with games); 8 KB of flash for settings |
 | Two cores against one | HAIRPIN at its heavy setting: 45.7 pictures a second on one core, 58.7 on two, with a gamepad connected (measured on the board, 2026-11-18) |

@@ -167,21 +167,34 @@ ISLAND 1,230, MACHINES 397, SAIL 284, STONE 310; HIGH: 894, 272, 193,
 174; ISLAND at LOW 218. Tilted fully down, ISLAND at MAX reaches 1,261.
 
 The size on the chip (MEASURED, `games/build-chip.sh` with this folder,
-2026-11-23, this build):
+2026-11-23, this build, with the 56 KB code slot of then):
 
 ```text
 PROTO3D  code  73168 of 57344 (+15824 past the slot)   data  28428 (constants 23600, starting values 4824, zeroed 4)   room left 4900 of 106496
 ```
 
-The code runs 15,824 bytes past the code slot into the data slot's top
-(the spill, see `games/README.md`); spill, data and zeroed variables
-together use 44,252 of the data slot's 49,152 bytes. Keep at least
-4,000 bytes of room: that is what stops MAX growing further in code.
+Then the code ran 15,824 bytes past the code slot into the data slot's
+top (the spill, see `games/README.md`); spill, data and zeroed variables
+together used 44,252 of the data slot's 49,152 bytes. The rule was to
+keep at least 4,000 bytes of room: that is what stopped MAX growing
+further in code.
 `LOOK` 2 (flower patches) left 3,348 and `LOOK` 3 (light meadow) 1,960
 (MEASURED, chip builds, 2026-11-22), both under that floor; that was on
 the build before F1 and F2, which had 4,172 bytes of room (F2 has 724
 more, mostly because `maths::clamp` replaced `i32::clamp`), and they
-have not been built again since. The biggest stack frame is the start
+have not been built again since.
+
+Since 2026-11-28 the code slot is 80 KB and PROTO3D fits it without the
+spill: code 73,168 of 81,920 bytes (89 %, 8,752 free), data 28,604 of
+49,152 (58 %) (MEASURED ON THE PC, `games/build-chip.sh`, 2026-11-28).
+Code beyond those 8,752 bytes would run into the spill again and share
+the data slot's room as before:
+
+```text
+PROTO3D  code  73168 of 81920 (+0 past the slot)   data  28604 (constants 23776, starting values 4824, zeroed 4)   room left 29300 of 131072
+```
+
+The biggest stack frame is the start
 (`restart`), 13,792 bytes (limit 16,384).
 
 The play's state is laid out so that its small fields stay near its

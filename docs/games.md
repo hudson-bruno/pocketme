@@ -244,9 +244,9 @@ All numbers here are designed values.
 
 | | Address | Size | Holds |
 |---|---|---|---|
-| code slot | 0x4009_2000 to 0x400A_0000 | 0xE000 = 57,344 bytes (56 KB) | machine code and literal pools |
+| code slot | 0x4008_C000 to 0x400A_0000 | 0x1_4000 = 81,920 bytes (80 KB) | machine code and literal pools |
 | data slot | 0x3FFF_4000 to 0x4000_0000 | 0xC000 = 49,152 bytes (48 KB) | constants, starting values, zeroed variables |
-| console code below the code slot | from 0x4008_0000 | 73,728 bytes | console and radio code |
+| console code below the code slot | from 0x4008_0000 | 49,152 bytes | console and radio code, and 8 KB kept free for a WiFi driver (not built) |
 | console heap below the data slot | from 0x3FFE_7E30 | 49,616 bytes | the radio's heap |
 
 The ESP32 runs code only from instruction RAM, reached over its
@@ -258,8 +258,8 @@ part of which the instruction bus can also see.
 instruction bus                             data bus
 0x4008_0000 +----------------------+
             | console + radio code |
-0x4009_2000 +----------------------+    0x3FFE_7E30 +----------------------+
-            | CODE SLOT  56 KB     |                | console heap         |
+0x4008_C000 +----------------------+    0x3FFE_7E30 +----------------------+
+            | CODE SLOT  80 KB     |                | console heap         |
 0x400A_0000 +----------------------+    0x3FFF_4000 +----------------------+
             | spill, up to 48 KB   |  same RAM,     | DATA SLOT  48 KB     |
             | (code past the slot) |  words in      | data from the bottom |
@@ -271,8 +271,10 @@ relocation: checked, copied, run. The header carries both slot addresses,
 so a console whose slots moved refuses an old game instead of running
 code that points at the wrong places. On 2026-11-17 the code slot shrank
 from 64 KB at 0x4009_0000 to 56 KB at 0x4009_2000 because the radio needs
-69,756 bytes of RAM code (measured); every game was rebuilt, and an old
-file now gets GAME FOR OTHER CODE SLOT.
+69,756 bytes of RAM code (measured). On 2026-11-28 it grew to 80 KB at
+0x4008_C000, when the Bluetooth controller's RAM code (33 KB) moved into
+flash. Each time every game was rebuilt, and a file built for an
+earlier slot gets GAME FOR OTHER CODE SLOT.
 
 **Whole aligned 32-bit words.** The code slot can only be read and
 written as whole 32-bit words at addresses that are multiples of 4; a
@@ -281,7 +283,7 @@ machine code and literal pools (the 32-bit constants a function loads
 with `L32R`) go there, while strings, tables and variables go to the data
 slot; the board offers the loader only `write_code_word` and
 `read_code_word`; and code sizes are multiples of 4. When a game ends the
-CYD firmware zeroes both slots (1.09 ms, measured on the board); an all-zero word is an illegal
+CYD firmware zeroes both slots (1.09 ms measured on the board with the 56 KB code slot; the 80 KB one has not been timed); an all-zero word is an illegal
 instruction, so a stray jump stops instead of running old code.
 
 ## The game file
@@ -312,7 +314,7 @@ then the data.
 | 0 | `magic` | `GAME` (`GAMF` with a flash part) |
 | 4 | `api_version` | 3 |
 | 8 | `code_addr` | must equal the console's code slot |
-| 12 | `code_size` | multiple of 4; above 57,344 it runs into the spill |
+| 12 | `code_size` | multiple of 4; above 81,920 it runs into the spill |
 | 16 | `data_addr` | must equal the console's data slot |
 | 20 | `data_size` | constants and starting values; multiple of 4 |
 | 24 | `bss_size` | bytes zeroed after the data; not in the file |
@@ -367,14 +369,16 @@ check and the loader:
 
 ```text
 spill + constants + starting values + zeroed  <=  48 KB
-code                                          <=  106,496 bytes
+code                                          <=  131,072 bytes
 ```
 
 Header and version did not change; a game that fits its slot is the same
 file byte for byte. A probe measured on the board on 2026-11-22 ran
 between -0.07 % and +3.4 % slower from the spill than from the slot.
-Three games use it (built sizes, 2026-11-23): MERCATOR 18,628 bytes,
-PROTO3D 15,824, DRIVE3D 4,252.
+Three games used it with the 56 KB code slot (built sizes, 2026-11-23):
+MERCATOR 18,628 bytes, PROTO3D 15,824, DRIVE3D 4,252. Since the slot
+grew to 80 KB on 2026-11-28 no game uses it; it stays, checked at every
+start-up.
 
 ### Flash parts
 
@@ -530,27 +534,28 @@ Create `games/mygame` as a library crate, copy `rust-toolchain.toml` and
 
 ## The fourteen programs and their sizes
 
-Bytes, measured on the PC by `games/build-chip.sh` on 2026-11-23
+Bytes, measured on the PC by `games/build-chip.sh` on 2026-11-28, for
+the 80 KB code slot
 ([games/README.md](../games/README.md#building-for-the-chip-build-chipsh)).
-"Room left" is 106,496 minus code and data. All but CAMBER have overflow
-checks on.
+"Room left" is 131,072 (the two slots together) minus code and data. All
+but CAMBER have overflow checks on.
 
 | Game | What it is | Code | Past the slot | Data | Room left |
 |---|---|---|---|---|---|
-| BENCH | speed test, not a game | 46,428 | 0 | 48,836 | 11,232 |
-| CAMBER | hover racing in 3D | 53,824 | 0 | 19,540 | 33,132 |
-| DRIVE3D | rally prototype | 61,596 | 4,252 | 36,892 | 8,008 |
-| HAIRPIN | pseudo-3D kart race | 37,604 | 0 | 12,484 | 56,408 |
-| KESTREL | 3D courier flight | 40,868 | 0 | 20,796 | 44,832 |
-| LANDER | moon lander | 28,512 | 0 | 9,572 | 68,412 |
-| LANTERN | ray-cast mine | 32,040 | 0 | 40,036 | 34,420 |
-| MERCATOR | 3D space trading | 75,972 | 18,628 | 27,708 | 2,816 |
-| PADTEST | shows every input | 8,000 | 0 | 2,036 | 96,460 |
-| PROTO3D | 3D platformer prototype | 73,168 | 15,824 | 28,428 | 4,900 |
-| ROOFTOP | platformer | 19,460 | 0 | 8,556 | 78,480 |
-| SKIMMER | air hockey, 1 to 4 | 35,308 | 0 | 7,620 | 63,568 |
-| STARDUST | toy | 6,556 | 0 | 2,348 | 97,592 |
-| TUNDRA | ice hockey, 1 to 4 | 34,500 | 0 | 8,004 | 63,992 |
+| BENCH | speed test, not a game | 46,428 | 0 | 48,924 | 35,720 |
+| CAMBER | hover racing in 3D | 53,824 | 0 | 19,620 | 57,628 |
+| DRIVE3D | rally prototype | 61,596 | 0 | 37,068 | 32,408 |
+| HAIRPIN | pseudo-3D kart race | 37,604 | 0 | 12,588 | 80,880 |
+| KESTREL | 3D courier flight | 40,868 | 0 | 20,916 | 69,288 |
+| LANDER | moon lander | 28,512 | 0 | 9,652 | 92,908 |
+| LANTERN | ray-cast mine | 32,040 | 0 | 40,124 | 58,908 |
+| MERCATOR | 3D space trading | 75,972 | 0 | 28,108 | 26,992 |
+| PADTEST | shows every input | 8,000 | 0 | 2,052 | 121,020 |
+| PROTO3D | 3D platformer prototype | 73,168 | 0 | 28,604 | 29,300 |
+| ROOFTOP | platformer | 19,460 | 0 | 8,628 | 102,984 |
+| SKIMMER | air hockey, 1 to 4 | 35,308 | 0 | 7,700 | 88,064 |
+| STARDUST | toy | 6,556 | 0 | 2,364 | 122,152 |
+| TUNDRA | ice hockey, 1 to 4 | 34,500 | 0 | 8,084 | 88,488 |
 
 MERCATOR's flash part: 81,076 of 81,920 bytes of code and 25,732 of
 32,768 bytes of constants.

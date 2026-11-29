@@ -24,6 +24,9 @@ fn main() {
     let mut addresses =
         String::from("/* Made by build.rs from game_api::layout. Do not edit. */\n");
     layout::write_linker_symbols(&mut addresses).unwrap();
+    // Not a slot number: the room game-slots.x keeps free below the code
+    // slot (see WIFI_CODE_RESERVE).
+    writeln!(addresses, "CYD_WIFI_CODE_RESERVE = {WIFI_CODE_RESERVE:#x};").unwrap();
     std::fs::write(out.join("game-slot-addresses.x"), addresses).unwrap();
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rerun-if-changed=build.rs");
@@ -93,11 +96,95 @@ fn main() {
     // that say so, in RAM): hot-block.x, made from hot-block.list. It
     // must come before linkall.x, so that its patterns are matched
     // before esp-hal's catch-all.
-    hot_block(&here, &out, feature("core2"));
+    //
+    // With the radio, the Bluetooth controller's RAM code goes into
+    // flash, in a section of its own between `.text` and the hot block
+    // (bt_flash below). It is written into hot-block.x, so that the
+    // order of the two sections is certain: each has its own INSERT
+    // there (see hot_block for why not one for both).
+    let bt = radio.then(bt_flash);
+    hot_block(&here, &out, feature("core2"), bt.as_deref());
     println!("cargo:rustc-link-arg=-Thot-block.x");
 
     // linkall.x must be the last linker script.
     println!("cargo:rustc-link-arg=-Tlinkall.x");
+}
+
+/// Bytes of `.iram1` code that the Bluetooth controller's closed library
+/// (libbtdm_app.a) had in the executable RAM in the owner's build with
+/// the gamepad, before it went to flash (measured from the linker map,
+/// 2026-11-28).
+const BT_RAM_CODE: u32 = 33_110;
+
+/// Executable RAM kept free below the game's code slot for the WiFi
+/// driver, which is not in the firmware yet: game-slots.x stops the link
+/// when the console's own RAM code leaves less than this (8 KB).
+///
+/// It is what WiFi needs in RAM when the rest of its code runs from
+/// flash, as the Bluetooth controller's does (`bt_flash`): the `.iram1`
+/// code of libpp.a and libnet80211.a (2,149 bytes) and of libcoexist.a
+/// (3,921 bytes; needed to share the radio with Bluetooth), which is all
+/// that Espressif's own build keeps in RAM whatever its options, and
+/// about 1.0 to 1.6 KB of driver code around it. The library sizes are
+/// measured from the archives (esp-wifi-sys-esp32 0.3.0, 2026-11-28);
+/// the rest is an estimate, and no WiFi build has been linked yet.
+const WIFI_CODE_RESERVE: u32 = 8 * 1024;
+
+/// The Bluetooth controller's `.iram1` code (libbtdm_app.a) in flash:
+/// the text of the output section `.bt_flash` for hot-block.x, which
+/// puts it right after `.text` and before the hot block.
+///
+/// The section must start within three bytes of the end of `.text`
+/// (the `ALIGN(..., 4)` below) and the hot block right at its end:
+/// espflash joins neighbouring flash sections into one segment of the
+/// image only when no more than three bytes lie between them, and the
+/// image has room for few segments.
+///
+/// esp-hal sends that code to the executable RAM (`.rwtext.wifi`), 33 KB
+/// of it. Here it runs from flash, through the flash cache, and the
+/// RAM goes to the game's code slot (game_api::layout, 80 KB since
+/// 2026-11-28): a firmware with the radio that kept the code in RAM
+/// would not link (game-slots.x). The radio's set-up library (libphy.a,
+/// 7,024 bytes) stays in RAM.
+///
+/// Espressif keeps this code in RAM and has no flash variant of the
+/// library for this chip, so this is our own choice (the owner's,
+/// 2026-11-28), made on these grounds:
+///
+/// - flash code must never run while the flash cache is off. The
+///   console's flash writes and erases run with the first core's
+///   interrupts off and the second core parked (src/flash_store.rs,
+///   `Held` in src/core2.rs), and the controller's interrupts are all
+///   level 1 on the first core, so none of this code can start during
+///   one;
+/// - measured on the board with the owner's pad (two cores, 2026-11-28):
+///   as many late pictures and the same link figures as with the code in
+///   RAM, in scripted rounds and in the owner's own races; the console's
+///   step is 4 to 7 % longer while a pad sends reports (1 % without).
+///
+/// Not measured: one core with the gamepad, where the controller's
+/// interrupts now run flash code on the core that sends the picture.
+///
+/// The link stops when the section is smaller than nine tenths of what
+/// the code took in RAM (in flash it only grows: its calls to the ROM
+/// and to RAM can no longer be short ones), or when `.rwtext.wifi` holds
+/// 7,296 bytes or more (libphy.a's part is 7,024; the rest is room for
+/// a library update): that means that the library's member or
+/// section names changed and some of the code stayed in RAM unnoticed,
+/// or (the second check only) that another library brought `.iram1`
+/// code of its own.
+fn bt_flash() -> String {
+    let floor = BT_RAM_CODE / 10 * 9;
+    format!(
+        "  /* The Bluetooth controller's RAM code, in flash (build.rs bt_flash). */\n\
+         \x20 .bt_flash ALIGN(ADDR(.text) + SIZEOF(.text), 4) :\n  {{\n\
+         \x20   _cyd_bt_flash_start = ABSOLUTE(.);\n\
+         \x20   *libbtdm_app.a:(.iram1 .iram1.*)\n\
+         \x20   . = ALIGN(4);\n    _cyd_bt_flash_end = ABSOLUTE(.);\n\
+         \x20   ASSERT(_cyd_bt_flash_end - _cyd_bt_flash_start >= {floor}, \"BT FLASH: .bt_flash is under {floor} bytes: libbtdm_app.a's .iram1 code is no longer matched.\");\n\
+         \x20   ASSERT(SIZEOF(.rwtext.wifi) < 7296, \"BT FLASH: .rwtext.wifi holds 7,296 bytes or more (libphy's part alone was 7,024 bytes, measured 2026-11-28): some libbtdm_app.a .iram1 code stayed in RAM, or another library brought .iram1 code of its own.\");\n\
+         \x20 }}\n"
+    )
 }
 
 /// The smallest the hot block's parts may be, in bytes: (present part,
@@ -122,7 +209,8 @@ const HOT_FLOORS: HotFloors = HotFloors {
 
 /// Writes hot-block.x from hot-block.list (README "The timed paths and
 /// the flash cache"): one output section `.text_hot` right after the
-/// flash code (`.text`) with the `present` and then the `window`
+/// last other flash code (`.text`, or `.bt_flash` in a build with the
+/// radio) with the `present` and then the `window`
 /// functions of this build's core mode, each with its literal pool just
 /// before its code, and one `.rwtext_hot` right after the executable
 /// RAM code (`.rwtext.wifi`) for the `ram` lines.
@@ -148,7 +236,7 @@ const HOT_FLOORS: HotFloors = HotFloors {
 /// which moves it against all other code and the read-only data, and
 /// between its `present` and `window` parts, which moves its functions
 /// against each other. Unset (the default) it adds nothing.
-fn hot_block(here: &str, out: &Path, core2: bool) {
+fn hot_block(here: &str, out: &Path, core2: bool, bt: Option<&str>) {
     let list = format!("{here}/hot-block.list");
     println!("cargo:rerun-if-changed={list}");
     println!("cargo:rerun-if-env-changed=CYD_LAYOUT_PAD");
@@ -235,19 +323,38 @@ fn hot_block(here: &str, out: &Path, core2: bool) {
     } else {
         ("one core", HOT_FLOORS.one)
     };
+    // The block follows the last other flash code: `.text`, or
+    // `.bt_flash` in a build with the radio.
+    //
+    // Each of the two sections has its own SECTIONS ... INSERT. With
+    // both in one, GNU ld (binutils 2.46) left the output's section
+    // list circular in some feature sets (`.text`, `.bt_flash`, `.text`
+    // again; seen in a debugger, 2026-11-29), and its call relaxation
+    // then never ended: the link hung without a message. One section
+    // to an INSERT is what this file always did before, and links in
+    // every set.
+    let (bt, after) = match bt {
+        Some(section) => (
+            format!("SECTIONS\n{{\n{section}}}\nINSERT AFTER .text;\n\n"),
+            ".bt_flash",
+        ),
+        None => (String::new(), ".text"),
+    };
     let script = format!(
         "/* Made by build.rs from hot-block.list. Do not edit. */\n\
-         SECTIONS\n{{\n  .text_hot ADDR(.text) + SIZEOF(.text) :\n  {{\n\
+         {bt}SECTIONS\n{{\n  .text_hot ADDR({after}) + SIZEOF({after}) :\n  {{\n\
          \x20   . = ALIGN(32);\n{before}    _cyd_hot_start = ABSOLUTE(.);\n{present}{between}\
          \x20   _cyd_hot_window = ABSOLUTE(.);\n{window}\
-         \x20   _cyd_hot_end = ABSOLUTE(.);\n  }}\n}}\nINSERT AFTER .text;\n\n\
+         \x20   _cyd_hot_end = ABSOLUTE(.);\n  }}\n}}\nINSERT AFTER {after};\n\n\
          SECTIONS\n{{\n  .rwtext_hot ALIGN(ADDR(.rwtext.wifi) + SIZEOF(.rwtext.wifi), 4) :\n  {{\n\
          \x20   _cyd_hot_ram_start = ABSOLUTE(.);\n{ram}\
          \x20   . = ALIGN(4);\n    _cyd_hot_ram_end = ABSOLUTE(.);\n  }}\n}}\nINSERT AFTER .rwtext.wifi;\n\n\
          /* The end of all the console's own RAM code (mem.rs: iram_left). */\n\
          _cyd_iram_end = MAX(_rwtext_end, _cyd_hot_ram_end);\n\
          ASSERT(_cyd_iram_end <= GAME_CODE_ORIGIN,\n\
-         \x20      \"GAME SLOT: the console's RAM code (with hot-block.list's ram lines) has grown into the game's code slot. Move lines from ram to the flash block.\")\n\n\
+         \x20      \"GAME SLOT: the console's RAM code (with hot-block.list's ram lines) has grown into the game's code slot. Move lines from ram to the flash block.\")\n\
+         ASSERT(_cyd_iram_end + CYD_WIFI_CODE_RESERVE <= GAME_CODE_ORIGIN,\n\
+         \x20      \"WIFI RESERVE: the console's RAM code (with hot-block.list's ram lines) leaves less executable RAM below the game's code slot than is kept for the WiFi driver (build.rs WIFI_CODE_RESERVE). Move lines from ram to the flash block, or change the reserve on the owner's word.\")\n\n\
          /* The hot block's guards (build.rs hot_block). */\n\
          ASSERT(_cyd_hot_start >= ORIGIN(ROTEXT) && _cyd_hot_end <= ORIGIN(ROTEXT) + LENGTH(ROTEXT),\n\
          \x20      \"HOT BLOCK: .text_hot is not inside the flash code region (ROTEXT).\")\n\

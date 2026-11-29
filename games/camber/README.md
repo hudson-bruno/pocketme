@@ -577,9 +577,16 @@ estimated before the game had run on the board; the board
 measurements since (2026-11-18 at 30, 2026-11-23 at 60) are under
 "Pictures a second on the board".
 
-**Size on the chip** (COUNTED, `games/build-chip.sh`, 2026-11-23, the
-title with its column menu and both backdrops): code 53,824 of 57,344
-bytes; data 19,540 (constants 18,464, starting values 1,072, zeroed
+**Size on the chip** (COUNTED, `games/build-chip.sh`, 2026-11-28, with
+the code slot grown to 80 KB): code 53,824 of 81,920 bytes (66 %,
+28,096 free); data 19,620 of 49,152 (40 %: constants 18,544, starting
+values 1,072, zeroed 4); room left 57,628 of 131,072. The `rec`
+build was not counted again; with its 58,620 bytes of code of
+2026-11-23 it would fit the 80 KB slot without the spill (NOT
+MEASURED).
+Before (COUNTED, `games/build-chip.sh`, 2026-11-23, with the 56 KB
+code slot, the title with its column menu and both backdrops): code
+53,824 of 57,344 bytes; data 19,540 (constants 18,464, starting values 1,072, zeroed
 4); room left 33,132 of 106,496 (the title took 4,892 code and 384
 data, 5,276 bytes in all); `GAME.BIN` 73,396 bytes. With the `rec`
 feature: code 58,620 (1,276 past the code slot), data 36,204, room left

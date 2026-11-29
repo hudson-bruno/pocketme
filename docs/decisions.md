@@ -130,21 +130,25 @@ the default.
 
 ### Fixed memory slots
 
-A game is loaded into two fixed places in RAM: a code slot of 56 KB in
+A game is loaded into two fixed places in RAM: a code slot of 80 KB in
 instruction RAM and a data slot of 48 KB
 ([crates/game-api](../crates/game-api/README.md), the only place these
 numbers are written). Fixed slots mean no relocation at load time: a
 game file is checked (header, CRC-32) and copied, and it runs. Moving a
 slot means rebuilding every game. The code slot shrank from 64 to 56 KB
 on 2026-11-17 to make room for the radio's RAM code, and the data slot
-was fixed at 48 KB on 2026-11-19.
+was fixed at 48 KB on 2026-11-19. On 2026-11-28 the code slot grew to
+80 KB, when the Bluetooth controller's RAM code moved into flash (see
+[Memory and flash](#the-bluetooth-controllers-ram-code-runs-from-flash)).
 
 ### Code may run on into the free data slot
 
 Approved 2026-11-19, passed on the board 2026-11-22. The two slots sit
 next to each other in memory, and most games use far less data than
 code. A game's code may therefore continue past the end of the code slot
-into the unused part of the data slot. Three games use this today.
+into the unused part of the data slot. Three games (MERCATOR, PROTO3D and
+DRIVE3D) used it with the 56 KB code slot; since the slot grew to 80 KB
+on 2026-11-28 none needs it, but it stays, checked at every start-up.
 
 ### A big game may keep part of itself in the firmware's flash
 
@@ -262,6 +266,32 @@ builds (the ones meant for use, with the gamepad, and one measuring
 build) to check it. The
 story and the numbers are in
 [the firmware README](../boards/cyd/README.md#the-timed-paths-and-the-flash-cache-2026-11-18).
+
+### The Bluetooth controller's RAM code runs from flash
+
+Decided 2026-11-28. The radio driver puts the Bluetooth controller's
+code from Espressif's closed library in executable RAM: 33,110 bytes,
+which sat below the game's code slot. In every firmware with the radio
+that code is now linked into flash instead, and the RAM went to the
+games: the code slot grew from 56 KB to 80 KB. Only the radio's set-up
+library (7,024 bytes) stays in RAM, so the radio's RAM code went from
+40,368 to 7,024 bytes. Of the executable RAM below the slot, 8 KB is
+kept free for a WiFi driver; WiFi is not in the firmware.
+
+Measured on the board with two cores and a real pad (with the code in
+RAM against the same build with it in flash): as many late pictures as
+before (MERCATOR 5 of 8,528 with RAM, 2 of 8,680 with flash), no link
+drops. The cost: the console's step is 4 to 7 % longer while a pad
+sends reports (MERCATOR 4,515 to 4,843 us on average), about 1 %
+without a pad.
+
+Espressif keeps this code in RAM and has no flash variant of the
+library for the original ESP32, so this is the project's own choice,
+not a supported configuration. It is safe only because flash code never
+runs while the flash cache is off: the console's flash writes run with
+the first core's interrupts off and the second core parked, and the
+controller's interrupts are all level 1 on the first core. One core with the
+gamepad was not measured.
 
 ### Settings live away from the pairing
 

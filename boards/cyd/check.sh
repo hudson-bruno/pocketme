@@ -148,15 +148,16 @@ for joined in "core2" "demo-card,touch,link,store,core2" "demo-card,touch,link,s
 done
 
 echo "== build every feature combination"
-# One build; on failure the linker's own HOT BLOCK or GAME SLOT message
-# (build.rs's guards), if that is why.
+# One build; on failure the linker's own HOT BLOCK, GAME SLOT, BT FLASH
+# or WIFI RESERVE message (build.rs's and game-slots.x's guards), if that
+# is why.
 build() {
     local err
     if err="$(cargo build --release --offline --quiet --no-default-features --features "$1" 2>&1)"; then
         echo ok
     else
         echo FAILED
-        echo "$err" | grep -o '\(HOT BLOCK\|GAME SLOT\):.*' || true
+        echo "$err" | grep -o '\(HOT BLOCK\|GAME SLOT\|BT FLASH\|WIFI RESERVE\):.*' || true
         failed=$((failed + 1))
     fi
 }
@@ -253,7 +254,7 @@ for joined in "demo-card,touch,link,store,pad,core2,boot-gather" "demo-card,touc
     total=$((total + 1))
     if ! err="$(cargo build --release --offline --quiet --no-default-features --features "$joined" 2>&1)"; then
         echo "FAILED (build)"
-        echo "$err" | grep -o '\(HOT BLOCK\|GAME SLOT\):.*' || echo "$err" | tail -n 20
+        echo "$err" | grep -o '\(HOT BLOCK\|GAME SLOT\|BT FLASH\|WIFI RESERVE\):.*' || echo "$err" | tail -n 20
         failed=$((failed + 1))
         continue
     fi

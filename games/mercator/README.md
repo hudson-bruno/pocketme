@@ -745,9 +745,11 @@ they set is restated in `src/planet/tune.rs`.
 ## Chip build
 
 `games/build-chip.sh <this folder>` builds `MERCATOR.BIN`. With L1 to
-L4 the code no longer fits the 57,344-byte code slot and runs on into
-the top of the data slot (the spill, see `games/README.md`); since
-step J1 part of it is in the flash part (next section). MEASURED ON
+L4 the code no longer fitted the 57,344-byte code slot of then and ran
+on into the top of the data slot (the spill, see `games/README.md`);
+since step J1 part of it is in the flash part (next section). Since
+2026-11-28 the code slot is 80 KB and the RAM code fits it without the
+spill (today's lines follow the two blocks below). MEASURED ON
 THE PC with `build-chip.sh`, 2026-11-23, after step G4 (the planet's
 slice 1 finished: drones, the scan, sparks, props, the wreck's smoke),
 the PILOT DOWN card title and the closing fixes:
@@ -767,6 +769,17 @@ MERCATOR flash part: code  81076 of 81920   constants  25732 of 32768
 
 The dust no longer scales by `ME_X` for the chase eye, which gave back
 76 bytes of room; the flash part kept its sizes.
+
+With the 80 KB code slot (MEASURED ON THE PC with `build-chip.sh`,
+2026-11-28) the same RAM code fits the slot with nothing past it: code
+75,972 of 81,920 bytes (93 %, 5,948 free), data 28,108 of 49,152
+(57 %), 26,992 bytes of room left in the slots. The flash part is
+unchanged:
+
+```text
+MERCATOR code  75972 of 81920 (+0 past the slot)   data  28108 (constants 19040, starting values 9064, zeroed 4)   room left 26992 of 131072
+MERCATOR flash part: code  81076 of 81920   constants  25732 of 32768
+```
 
 Step G4 itself (its build of the morning of 2026-11-23: flash code
 81,256, room left 2,732) cost 2,508 bytes of room: the drones', props' and sparks'

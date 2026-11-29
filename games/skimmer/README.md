@@ -103,10 +103,11 @@ Uses only the game kit. No heap, no floating point, no `unsafe`.
 
 ## Numbers
 
-All MEASURED ON THE PC on 2026-11-18, the chip size on 2026-11-23:
+All MEASURED ON THE PC on 2026-11-18, the chip size on 2026-11-28:
 
-- Chip size (`games/build-chip.sh`): code 35,308 of 57,344 bytes (62%),
-  data 7,620 of 49,152 bytes (16%).
+- Chip size (`games/build-chip.sh`, with the 80 KB code slot; with the
+  56 KB slot it was 62% on 2026-11-23): code 35,308 of 81,920 bytes
+  (43%), data 7,700 of 49,152 bytes (16%).
 - Changed pixels a frame over a minute of play (the console's own diff
   rule; the picture has 19,200 pixels; `tests/pixels.rs`): one player at
   60 fps average 540 (2.8%), 99th percentile 2,055 (10.7%), worst 4,668

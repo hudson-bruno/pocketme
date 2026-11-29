@@ -29,9 +29,10 @@ It fails (exit 1) when
   - the window part spans more than 512 cache lines (16 KB, one way of the
     32 KB two-way cache: it would share a set with itself) or the block
     more than 1024 (32 KB: more than two of its lines in one set);
-  - the block does not start right where `.text` ends: espflash then
-    makes it a second flash code (IROM) segment, and the bootloader maps
-    only one of them.
+  - the block does not start right where the flash code before it ends
+    (`.text`, or in a build with the radio `.bt_flash`, which must itself
+    start right after `.text`): espflash then makes it a second flash
+    code (IROM) segment, and the bootloader maps only one of them.
 
 Every message goes to stdout; the last line is the summary (sizes, cache
 lines, room left) and ends `ok` or `FAILED`. Each function is
@@ -326,10 +327,15 @@ def main():
         m = re.match(r"\s*\[\s*\d+\]\s+(\S+)\s+\S+\s+([0-9a-f]{8})\s+[0-9a-f]+\s+([0-9a-f]+)", row)
         if m:
             sec[m[1]] = (int(m[2], 16), int(m[3], 16))
+    # A build with the radio has .bt_flash (the Bluetooth controller's RAM
+    # code, in flash: build.rs bt_flash) between the two.
+    before = ".bt_flash" if ".bt_flash" in sec else ".text"
     if ".text" not in sec or ".text_hot" not in sec:
         faults.append("no .text or .text_hot section")
-    elif sec[".text_hot"][0] != sum(sec[".text"]):
-        faults.append(f".text_hot starts at {sec['.text_hot'][0]:#x}, not where .text ends ({sum(sec['.text']):#x})")
+    elif sec[".text_hot"][0] != sum(sec[before]):
+        faults.append(f".text_hot starts at {sec['.text_hot'][0]:#x}, not where {before} ends ({sum(sec[before]):#x})")
+    elif before == ".bt_flash" and not 0 <= sec[".bt_flash"][0] - sum(sec[".text"]) < 4:
+        faults.append(f".bt_flash starts at {sec['.bt_flash'][0]:#x}, not right after .text ({sum(sec['.text']):#x})")
 
     seen_f = set()
     for f in faults:
