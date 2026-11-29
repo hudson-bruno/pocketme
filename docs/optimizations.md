@@ -123,7 +123,7 @@ them; `build.rs` makes the linker script. The part used for every
 window is under 16 KB and the whole block under 32 KB, so the block
 alone can never put three lines into one set. The link stops when a
 listed function is missing or a part is too small or too big, and the
-firmware check runs `hot-check.py` on seven builds, the owner's sets
+firmware check runs `hot-check.py` on nine builds, the owner's eight sets
 with the gamepad and one measuring build.
 
 **Result** (board, 2026-11-19, two cores, KESTREL, five layouts made
@@ -228,16 +228,56 @@ building without it. **Done.** The radio, the second core, the saved
 settings, the debug link, the boot animation and the game flash parts
 are each a build feature. **Result.** Each cost on this page is the
 difference between two builds. **Cost.** Build time: the firmware check
-builds 154 sets in about 22 minutes (2026-11-23).
+makes 156 builds; the 154 of 2026-11-23 took about 22 minutes.
 
 ### Fixed slots
 
 **Problem.** Loading a game should not need relocation. **Done.** A
-game has a 56 KB code slot and a 48 KB data slot at fixed addresses,
-written in one place (`game_api::layout`); the linker stops when the
-console's RAM code or heap would reach a slot. **Result.** Loading is a
-check and a copy: CAMBER in 22,604 us, MERCATOR in 29,813 us (board,
-2026-11-22). **Cost.** Moving a slot means rebuilding every game.
+game has an 80 KB code slot (56 KB until 2026-11-28) and a 48 KB data
+slot at fixed addresses, written in one place (`game_api::layout`); the
+linker stops when the console's RAM code or heap would reach a slot.
+**Result.** Loading is a check and a copy: CAMBER in 22,604 us,
+MERCATOR in 29,813 us (board, 2026-11-22, with the 56 KB slot).
+**Cost.** Moving a slot means rebuilding every game.
+
+### The Bluetooth controller's RAM code in flash
+
+**Problem.** The radio driver puts the Bluetooth controller's code from
+Espressif's closed library in executable RAM, below the game's code
+slot: 33,110 bytes, which held the code slot at 56 KB.
+
+**Done.** In every build with the gamepad that code is linked into
+flash, in a section of its own (`.bt_flash`) between the other flash
+code and the hot block; only the radio's set-up library (7,024 bytes)
+stays in RAM. The code slot grew to 80 KB at 0x4008C000 on 2026-11-28.
+The link stops if the section shrinks below nine tenths of the RAM
+size or if more than the set-up library is left in RAM, and also if the
+console's own RAM code leaves less than 8 KB below the slot: that room
+is kept for a WiFi driver, which is not built.
+
+**Result** (2026-11-28, the owner's build with the gamepad, two cores):
+
+| | controller code in RAM | in flash |
+|---|---|---|
+| radio code in RAM | 40,368 B | 7,024 B |
+| left below the code slot | 8,208 B | 16,976 B (8,192 of it kept for WiFi) |
+| game code slot | 57,344 B | 81,920 B |
+| late pictures, MERCATOR, pad connected (board) | 5 of 8,528 | 2 of 8,680 |
+| console step, MERCATOR, pad sending reports (board) | 4,515 us | 4,843 us |
+
+The two board rows were measured before the slot moved, on the same
+build with the 56 KB slot and the controller's code in RAM or in flash.
+No game needs the spill any more. Pad link on the board: 0 drops, 0
+undecoded reports either way; settings saves with the pad connected:
+0 fails.
+
+**Cost.** The console's step is 4 to 7 % longer while a real pad sends
+reports, about 1 % without a pad. Espressif keeps this code in RAM and
+has no flash variant of the library for the original ESP32, so it is
+the project's own choice, safe only because flash code never runs
+while the flash cache is off. One core with the gamepad was not
+measured. A game file built for the 56 KB slot is refused (GAME FOR
+OTHER CODE SLOT).
 
 ## Games
 
@@ -284,7 +324,7 @@ standing; CAMBER 10.92 ms a step standing and 10.30 ms under thrust, at
 
 ### Small builds
 
-**Problem.** The code slot is 56 KB.
+**Problem.** The code slot was 56 KB (80 KB since 2026-11-28).
 
 **Done.** Games for the chip are built for size (`opt-level s`), in one
 piece (fat LTO, link-time optimisation across all crates), with a panic
@@ -340,12 +380,15 @@ Built 2026-11-21, on the board 2026-11-22.
 | large probe, no data reads | 11,430 us | 11,439 us |
 | large probe, with data reads | 14,935 us | 15,440 us |
 
-Between -0.07% and +3.4%. Three games use it: MERCATOR (18,628 bytes
-past), PROTO3D (15,824) and DRIVE3D (4,252).
+Between -0.07% and +3.4%. With the 56 KB code slot three games used it:
+MERCATOR (18,628 bytes past), PROTO3D (15,824) and DRIVE3D (4,252).
+Since the slot grew to 80 KB (2026-11-28) none does; the spill stays,
+checked at every start-up.
 
 **Cost.** A memory check at start-up (1,919 us). The wipe after each
 game now also reads the spill back; it took about 1,100 us (board,
-2026-11-22), as the wipe did before.
+2026-11-22), as the wipe did before. With the 80 KB code slot it takes
+1,524 us (board, at start-up, 2026-11-29).
 
 ### Game flash parts
 

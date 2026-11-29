@@ -243,21 +243,25 @@ as `?`.
 
 ## Code past the code slot (the spill, stage 1)
 
-A game's code may be bigger than the 56 KB code slot. The rest runs on
-past the slot's end (0x400A_0000, `layout::CODE_SPILL_ADDR`), which on
+A game's code may be bigger than the code slot (80 KB at 0x4008_C000
+since 2026-11-28; 56 KB at 0x4009_2000 when the spill was made, and
+then MERCATOR, PROTO3D and DRIVE3D used it; no game needs it today,
+but it stays and is still checked). The rest runs on past the slot's
+end (0x400A_0000, `layout::CODE_SPILL_ADDR`), which on
 the ESP32 is the same RAM as the **top** of the 48 KB data slot, seen
 from the instruction bus. Code eats the data slot from the top down;
 the game's constants and variables fill it from the bottom up. The one
 rule (`layout::fits`):
 
 > code past the slot + constants + starting values + zeroed ≤ 48 KB,
-> and code ≤ 56 KB + 48 KB (`layout::CODE_MAX`, 106,496 bytes)
+> and code ≤ 80 KB + 48 KB (`layout::CODE_MAX`, 131,072 bytes)
 
 `GameHeader::validate` refuses code over `CODE_MAX` (`BadCodeSize`),
 data too big on its own (`BadDataSize`), and code and data that would
 meet (`CodeMeetsData`, new). The file header, `API_VERSION` and
 `MIN_GAME_VERSION` did not change: a file whose `code_size` is over
-57,344 simply has a spill. An older console refuses it cleanly before
+the code slot (81,920 bytes today) simply has a spill. A console from
+before the spill, with the same code slot, refuses it cleanly before
 writing anything (GAME CODE TOO BIG), and every game that fits in the
 slot is built byte for byte as before.
 

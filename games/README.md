@@ -16,15 +16,15 @@ runs in two places:
 | Game | What it is |
 |---|---|
 | `bench/` | BENCH: a measuring tool, not a game. A speed test: fixed loads (fills, triangles, corners, 3D scenes, screen sends, CITY, ISLAND) and a ramp that finds the largest load that fits 60 and 30 pictures a second. Only the board's numbers count; the simulator calls it on time whatever the work costs. Moved in from a folder outside the repository on 2026-11-22 (its README, "Moving it in"); its measuring variants at other optimisation levels were not |
-| `camber/` | CAMBER: hover-ship racing on real 3D tracks of flat-shaded polygons (hills, dips, banked turns, a jump, tunnels, open edges). Three tracks, three laps against seven rivals or a time trial, three speed classes; a shield, a recharge lane and boost pads; three details (LOW, MID, HIGH), three views, 30 or 60 frames a second; the touch screen alone can fly a race. Drawn by the shared `crates/game-3d`. 94 % of the code slot (overflow checks off; 2026-11-23, with the title's live backdrop) |
-| `drive3d/` | DRIVE3D: a prototype with a working name, not a finished game. A rally car on gravel, grass and a ford along one short stretch with a hill, a crest and a drop, in 3D with a chase camera; played with the gamepad only (touch does nothing); four details (LOW, MID, HIGH, MAX), 30 frames a second. Drawn by the shared `crates/game-3d`; its code runs 4,252 bytes past the code slot (2026-11-23) |
+| `camber/` | CAMBER: hover-ship racing on real 3D tracks of flat-shaded polygons (hills, dips, banked turns, a jump, tunnels, open edges). Three tracks, three laps against seven rivals or a time trial, three speed classes; a shield, a recharge lane and boost pads; three details (LOW, MID, HIGH), three views, 30 or 60 frames a second; the touch screen alone can fly a race. Drawn by the shared `crates/game-3d`. 66 % of the 80 KB code slot (overflow checks off; 2026-11-28; it was 94 % of the 56 KB slot on 2026-11-23, with the title's live backdrop) |
+| `drive3d/` | DRIVE3D: a prototype with a working name, not a finished game. A rally car on gravel, grass and a ford along one short stretch with a hill, a crest and a drop, in 3D with a chase camera; played with the gamepad only (touch does nothing); four details (LOW, MID, HIGH, MAX), 30 frames a second. Drawn by the shared `crates/game-3d`; its code ran 4,252 bytes past the 56 KB code slot (2026-11-23) and fits the 80 KB slot since 2026-11-28 |
 | `hairpin/` | HAIRPIN: a kart race on mountain roads at dusk, drawn as a pseudo-3D road with sprites. Three courses, three laps each, four rivals; brake to charge the battery, boost to pass; three details (LIGHT, NORMAL, HEAVY), two views, 30 or 60 frames a second |
 | `kestrel/` | KESTREL: fly a small courier craft through a drifting rock belt, gate by gate, and dock before the clock runs out. Real flat-shaded 3D polygons (drawn by the shared `crates/game-3d`); three missions, three details (LOW, MID, HIGH), three views, 30 or 60 frames a second |
 | `lander/` | LANDER: a moon lander. Land on a flat pad, slowly and upright, before the fuel runs out; 20 levels, 3 craft, two views, 30 or 60 frames a second |
 | `lantern/` | LANTERN: a first-person walk through an old mine by lamplight, drawn by ray casting. Four levels; find the crank, work the lift, keep creatures off with the lamp's flash; three details (LIGHT, NORMAL, HEAVY), 30 or 60 frames a second |
-| `mercator/` | MERCATOR: space trading in real flat-shaded 3D polygons. Fly a small ship through a galaxy of 136 star systems (10 galaxies, each from one seed); buy cheap, sell dear (held keys go on trading), dangerous systems pay more; fight raiders with a laser whose range the view shows; better gear, auto-dock, a chart; a surveyors' charter to win; player 2 can be the gunner; three details, two views, 30 or 60 frames a second; effects, station traffic and convoys, two hulls per ship kind and rocks to mine (its README, "More life"). Before the planet its code ran 12,420 bytes past the code slot (2026-11-22). Since the planet steps G1 to G4 (2026-11-23) it also lands on planets: the pilot walks out, cuts seams, strips wrecks and fights drones against a site clock (its README, "The planet"); it is built with a flash part, and its RAM code runs 18,628 bytes past the code slot, 2,816 bytes of the slots left (2026-11-23; "Flash parts" below) |
+| `mercator/` | MERCATOR: space trading in real flat-shaded 3D polygons. Fly a small ship through a galaxy of 136 star systems (10 galaxies, each from one seed); buy cheap, sell dear (held keys go on trading), dangerous systems pay more; fight raiders with a laser whose range the view shows; better gear, auto-dock, a chart; a surveyors' charter to win; player 2 can be the gunner; three details, two views, 30 or 60 frames a second; effects, station traffic and convoys, two hulls per ship kind and rocks to mine (its README, "More life"). Before the planet its code ran 12,420 bytes past the code slot (2026-11-22). Since the planet steps G1 to G4 (2026-11-23) it also lands on planets: the pilot walks out, cuts seams, strips wrecks and fights drones against a site clock (its README, "The planet"); it is built with a flash part ("Flash parts" below); its RAM code ran 18,628 bytes past the 56 KB code slot, 2,816 bytes of the slots left (2026-11-23), and fits the 80 KB slot since 2026-11-28, 26,992 bytes of the slots left |
 | `padtest/` | PADTEST: shows every input (12 buttons, sticks, triggers, touch, motion of player 1, and which of the 4 players are connected with their held buttons). Sleeps when nothing changes |
-| `proto3d/` | PROTO3D: a prototype with a working name, not a finished game. It tries out the showcase 3D platformer: a small hero runs, jumps and lands on floating islands, with a follow camera; played with the gamepad (touch works in its AREAS menu only); four test areas (ISLAND with creatures, MACHINES, SAIL, STONE); four details (LOW, MID, HIGH, MAX), 30 frames a second. Drawn by the shared `crates/game-3d`; its code runs 15,824 bytes past the code slot (2026-11-23) |
+| `proto3d/` | PROTO3D: a prototype with a working name, not a finished game. It tries out the showcase 3D platformer: a small hero runs, jumps and lands on floating islands, with a follow camera; played with the gamepad (touch works in its AREAS menu only); four test areas (ISLAND with creatures, MACHINES, SAIL, STONE); four details (LOW, MID, HIGH, MAX), 30 frames a second. Drawn by the shared `crates/game-3d`; its code ran 15,824 bytes past the 56 KB code slot (2026-11-23) and fits the 80 KB slot since 2026-11-28 |
 | `rooftop/` | ROOFTOP: a platformer. Eight rooms of run, jump, wall jump and one air dash; counts time and retries; played with the gamepad (touch works in its menus only); 30 or 60 frames a second |
 | `skimmer/` | SKIMMER: top-down air hockey for 1 to 4 players on one table, a goal slot at each end. One mallet a side or two a side (2 VS 2); the computer (EASY, NORMAL or HARD) plays every side nobody holds; the touch screen can play one side; first to 5, 7 or 11, or a timed match; a PLAIN or WILD table; 30 or 60 frames a second, none while nothing moves |
 | `stardust/` | STARDUST: a toy. A comet catches stars, at 30 frames a second |
@@ -125,8 +125,14 @@ menu.
    `TILE=RRGGBB` lines) and, if you like, `games/mygame/art.txt`. Add
    `"mygame"` to `LINKED` in `boards/desktop/tools/make_sample_card.py`
    and run it (it copies INFO.TXT and makes ART.BIN), add `games/mygame`
-   to `CRATES` in `boards/desktop/check.sh`, and the folder name to
-   `TILES` in `boards/desktop/tests/games.rs` and to the list in
+   to `CRATES` in `boards/desktop/check.sh` and, once its
+   dev-dependencies turn on `game-kit`'s `testing` (as in
+   `games/padtest`), to `BATCH_GAMES` there too (a game in `CRATES`
+   alone only gets the format check; one without `testing` needs a
+   block of its own like BENCH's), and to
+   `workspace.members` in the root `Cargo.toml`, and the folder name to
+   `TILES` in `boards/desktop/tests/games.rs` (its length and the
+   `home().count()` in the same file go up by one) and to the list in
    `the_card_folder_lists_the_sample_games` in
    `boards/desktop/tests/board.rs`.
 
@@ -144,8 +150,8 @@ For every game it:
 1. compiles it for the ESP32 (`xtensa-esp32-none-elf`, the "esp"
    toolchain) as one library file, small (`opt-level s`), in one piece
    (fat LTO), and with a panic that stops the game instead of unwinding;
-2. links it with `chip/game.x` for the two slots: code at 0x4009_2000,
-   at most 56 KB; data at 0x3FFF_4000, at most 48 KB. These numbers are
+2. links it with `chip/game.x` for the two slots: code at 0x4008_C000,
+   at most 80 KB; data at 0x3FFF_4000, at most 48 KB. These numbers are
    not written here or in `chip/`: the script asks crates/game-api
    (`layout`, its example `slots_x`) and writes them to `slots.x` next
    to the results, which `chip/game.x` includes. The console's linker
@@ -153,7 +159,14 @@ For every game it:
    The data is the constants, the starting values and the zeroed
    variables together. Code longer than its slot runs on into the top
    of the data slot (the spill, below). This is the way
-   `experiments/native-loader/build-game.sh` linked its test game;
+   `experiments/native-loader/build-game.sh` linked its test game.
+   The code slot was 64 KB at 0x4009_0000 until 2026-11-17 and 56 KB
+   at 0x4009_2000 from then until 2026-11-28, when it grew to 80 KB
+   because the firmware now runs the Bluetooth controller's code from
+   flash (boards/cyd/README.md, "The Bluetooth controller's code in
+   flash"). A game built for another slot is
+   refused with GAME FOR OTHER CODE SLOT, so every game file must be
+   rebuilt after such a move;
 3. prints the sizes and **fails** when they do not fit (see "Code past
    the code slot" below), then reads every function's stack frame and
    **fails** when one is too big (see "Stack frames" below);
@@ -178,31 +191,32 @@ runs it first, and the simulator's tests then check every `.BIN` with
 the console's own header check. Nothing is flashed and no board is
 needed.
 
-The sizes on 2026-11-23, all from one build of this tree (MEASURED ON
-THE PC by `games/build-chip.sh`; they change a little with each edit).
-Every game but CAMBER has its overflow checks on:
+The sizes on 2026-11-28, with the 80 KB code slot, all from one build
+of this tree (MEASURED ON THE PC by `games/build-chip.sh`; they change a
+little with each edit). Every game but CAMBER has its overflow checks
+on, and no game runs past the code slot:
 
 ```text
-BENCH    code  46428 of 57344 (+0 past the slot)   data  48836 (constants 42880, starting values 5952, zeroed 4)   room left 11232 of 106496
-CAMBER   code  53824 of 57344 (+0 past the slot)   data  19540 (constants 18464, starting values 1072, zeroed 4)   room left 33132 of 106496
-DRIVE3D  code  61596 of 57344 (+4252 past the slot)   data  36892 (constants 26360, starting values 10528, zeroed 4)   room left 8008 of 106496
-HAIRPIN  code  37604 of 57344 (+0 past the slot)   data  12484 (constants 12040, starting values 440, zeroed 4)   room left 56408 of 106496
-KESTREL  code  40868 of 57344 (+0 past the slot)   data  20796 (constants 17400, starting values 3392, zeroed 4)   room left 44832 of 106496
-LANDER   code  28512 of 57344 (+0 past the slot)   data   9572 (constants 7856, starting values 1712, zeroed 4)   room left 68412 of 106496
-LANTERN  code  32040 of 57344 (+0 past the slot)   data  40036 (constants 33992, starting values 6040, zeroed 4)   room left 34420 of 106496
-MERCATOR code  75972 of 57344 (+18628 past the slot)   data  27708 (constants 18640, starting values 9064, zeroed 4)   room left 2816 of 106496
+BENCH    code  46428 of 81920 (+0 past the slot)   data  48924 (constants 42968, starting values 5952, zeroed 4)   room left 35720 of 131072
+CAMBER   code  53824 of 81920 (+0 past the slot)   data  19620 (constants 18544, starting values 1072, zeroed 4)   room left 57628 of 131072
+DRIVE3D  code  61596 of 81920 (+0 past the slot)   data  37068 (constants 26536, starting values 10528, zeroed 4)   room left 32408 of 131072
+HAIRPIN  code  37604 of 81920 (+0 past the slot)   data  12588 (constants 12144, starting values 440, zeroed 4)   room left 80880 of 131072
+KESTREL  code  40868 of 81920 (+0 past the slot)   data  20916 (constants 17520, starting values 3392, zeroed 4)   room left 69288 of 131072
+LANDER   code  28512 of 81920 (+0 past the slot)   data   9652 (constants 7936, starting values 1712, zeroed 4)   room left 92908 of 131072
+LANTERN  code  32040 of 81920 (+0 past the slot)   data  40124 (constants 34080, starting values 6040, zeroed 4)   room left 58908 of 131072
+MERCATOR code  75972 of 81920 (+0 past the slot)   data  28108 (constants 19040, starting values 9064, zeroed 4)   room left 26992 of 131072
 MERCATOR flash part: code  81076 of 81920   constants  25732 of 32768
-PADTEST  code   8000 of 57344 (+0 past the slot)   data   2036 (constants 1952, starting values 80, zeroed 4)   room left 96460 of 106496
-PROTO3D  code  73168 of 57344 (+15824 past the slot)   data  28428 (constants 23600, starting values 4824, zeroed 4)   room left 4900 of 106496
-ROOFTOP  code  19460 of 57344 (+0 past the slot)   data   8556 (constants 8288, starting values 264, zeroed 4)   room left 78480 of 106496
-SKIMMER  code  35308 of 57344 (+0 past the slot)   data   7620 (constants 7104, starting values 512, zeroed 4)   room left 63568 of 106496
-STARDUST code   6556 of 57344 (+0 past the slot)   data   2348 (constants 2200, starting values 0, zeroed 148)   room left 97592 of 106496
-TUNDRA   code  34500 of 57344 (+0 past the slot)   data   8004 (constants 7264, starting values 736, zeroed 4)   room left 63992 of 106496
+PADTEST  code   8000 of 81920 (+0 past the slot)   data   2052 (constants 1968, starting values 80, zeroed 4)   room left 121020 of 131072
+PROTO3D  code  73168 of 81920 (+0 past the slot)   data  28604 (constants 23776, starting values 4824, zeroed 4)   room left 29300 of 131072
+ROOFTOP  code  19460 of 81920 (+0 past the slot)   data   8628 (constants 8360, starting values 264, zeroed 4)   room left 102984 of 131072
+SKIMMER  code  35308 of 81920 (+0 past the slot)   data   7700 (constants 7184, starting values 512, zeroed 4)   room left 88064 of 131072
+STARDUST code   6556 of 81920 (+0 past the slot)   data   2364 (constants 2216, starting values 0, zeroed 148)   room left 122152 of 131072
+TUNDRA   code  34500 of 81920 (+0 past the slot)   data   8084 (constants 7344, starting values 736, zeroed 4)   room left 88488 of 131072
 ```
 
 ### Code past the code slot (the spill, stage 1)
 
-A game's code may be longer than the 56 KB code slot. The rest runs on
+A game's code may be longer than the 80 KB code slot. The rest runs on
 past the slot's end (game_api::layout::CODE_SPILL_ADDR) and lands in
 the **top** of the 48 KB data slot: the same memory, seen from the
 instruction bus in reverse word order (game_api::layout; quoted from
@@ -212,7 +226,7 @@ slot and data share one room:
 
 ```text
 code past the slot + constants + starting values + zeroed  <=  48 KB
-code                                                       <=  104 KB
+code                                                       <=  128 KB
 ```
 
 `game_api::layout::fits` is the rule. Four places hold it and refuse a
@@ -225,13 +239,17 @@ console refuses such a game as too big. A game that fits its code slot
 is the same file as before, byte for byte.
 
 The size line shows one "room left" for both: the code slot plus the
-data slot (104 KB) minus code and data. Code past the slot is only
+data slot (128 KB) minus code and data. Code past the slot is only
 reached as whole 32-bit words, like the code slot; constants and
 variables stay in the data slot as before.
 
-Three games use the spill today: MERCATOR (18,628 bytes past the slot,
-2,816 bytes of shared room left, with its flash part), PROTO3D (15,824
-past, 4,900 left) and DRIVE3D (4,252 past, 8,008 left), sizes above. Code there first ran
+No game needs the spill today: since the code slot grew to 80 KB
+(2026-11-28) every game's code fits the slot (sizes above). The spill
+stays as it was, and the firmware still checks it at every start-up.
+With the 56 KB slot three games used it: MERCATOR (18,628 bytes past
+the slot, 2,816 bytes of shared room left, with its flash part), PROTO3D
+(15,824 past, 4,900 left) and DRIVE3D (4,252 past, 8,008 left; all
+2026-11-23). Code there first ran
 on the board at the speed of code in the slot in a probe game
 (2026-11-22). PROTO3D, MERCATOR and DRIVE3D then ran from the spill on
 the board in the firmwares of 2026-11-22 (MEASURED ON THE BOARD, step
@@ -243,7 +261,8 @@ average (1122q-own); DRIVE3D at 30 a second, MAX 26.36 ms standing
 (1122n). The details, and what was not measured, are in each game's
 README.
 
-CAMBER has 3,520 bytes of code slot left (2026-11-23, with the title's
+CAMBER has 28,096 bytes of the 80 KB code slot left (2026-11-28). In
+the 56 KB slot it had 3,520 left (2026-11-23, with the title's
 live backdrop; 10,392 on 2026-11-22; with its
 overflow checks off; with them on it had 5,664 left on 2026-11-19, not
 measured again since). It first ran on the board from a test build
@@ -302,7 +321,8 @@ part has other bytes): **a new build of a game with a flash part needs a
 new firmware.** The simulator links the game directly and has no flash
 part.
 
-MERCATOR, MEASURED ON THE PC (2026-11-22, this tree):
+MERCATOR, MEASURED ON THE PC (2026-11-22, this tree, with the 56 KB
+code slot):
 
 | | before | with its flash part |
 |---|---|---|
@@ -323,11 +343,14 @@ unchanged). After step G3 (out of the ship on foot) MERCATOR used
 64,572 bytes of that code and 21,356 of the constants, with 5,240 bytes
 of room left in the slots. After step G4 (2026-11-23, the planet's
 slice 1 finished: drones, the scan, sparks, props, the wreck's smoke,
-the pay) it uses 81,076 of the 81,920 bytes of code (844 left) and
+the pay) it used 81,076 of the 81,920 bytes of code (844 left) and
 25,732 of the 32,768 of constants (7,036 left), with 2,816 bytes of room
-left in the slots; the code in RAM is 75,972 bytes (18,628 past the
-slot) and the data 27,708 (MEASURED ON THE PC; `mercator/README.md`,
-"Chip build", keeps the current lines). A firmware with `game-flash`
+left in the slots; the code in RAM was 75,972 bytes (18,628 past the
+56 KB slot of then) and the data 27,708 (MEASURED ON THE PC). The flash
+part is unchanged since; with the 80 KB code slot (2026-11-28) the same
+RAM code fits the slot with nothing past it and the slots have 26,992
+bytes of room left (sizes above; `mercator/README.md`, "Chip build",
+keeps the current lines). A firmware with `game-flash`
 for this build must come from a tree with the new `ro_max`.
 
 In the first split (2026-11-22) 84 functions (18,688 bytes) and 167

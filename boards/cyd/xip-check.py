@@ -12,7 +12,9 @@ It fails (exit 1) when
   2. the block is not 131072 bytes or does not start on a cache line;
   3. the block (with its stop `ret.n`) is not inside the section .text
      and the flash code range, or not before the hot block, or .text_hot
-     does not start where .text ends (one flash code segment);
+     does not start where the flash code before it ends (one flash code
+     segment): that is .text, or in a build with the radio .bt_flash,
+     which must itself start right after .text (build.rs bt_flash);
   4. its bytes are not 4096 times the probe line, then `0d f0`;
   5. its disassembly holds anything but addi.n, bnez.n, ret.n and nop.n,
      not exactly 4097 ret.n, or a bnez.n whose target is not its own
@@ -194,8 +196,15 @@ def main():
         t_addr, _, t_size = sec[".text"]
         if not (t_addr <= start and end + len(STOP) <= t_addr + t_size):
             faults.append(f"the block {start:#x}..{end + len(STOP):#x} is not inside .text {t_addr:#x}..{t_addr + t_size:#x}")
-        if sec[".text_hot"][0] != t_addr + t_size:
-            faults.append(f".text_hot starts at {sec['.text_hot'][0]:#x}, not where .text ends ({t_addr + t_size:#x})")
+        # A build with the radio has .bt_flash (the Bluetooth controller's
+        # RAM code, in flash: build.rs bt_flash) between the two; the same
+        # rule as hot-check.py.
+        before = ".bt_flash" if ".bt_flash" in sec else ".text"
+        b_end = sec[before][0] + sec[before][2]
+        if sec[".text_hot"][0] != b_end:
+            faults.append(f".text_hot starts at {sec['.text_hot'][0]:#x}, not where {before} ends ({b_end:#x})")
+        elif before == ".bt_flash" and not 0 <= sec[".bt_flash"][0] - (t_addr + t_size) < 4:
+            faults.append(f".bt_flash starts at {sec['.bt_flash'][0]:#x}, not right after .text ({t_addr + t_size:#x})")
     if not (inside(start, FLASH) and inside(end + len(STOP) - 1, FLASH)):
         faults.append(f"the block {start:#x}..{end:#x} is not in the flash code range")
     if end + len(STOP) > hot:
@@ -285,7 +294,7 @@ def main():
             return ranges[i]
         return None
 
-    for sname in (".text", ".rwtext", ".text_hot", ".rwtext.wifi"):
+    for sname in (".text", ".bt_flash", ".rwtext", ".text_hot", ".rwtext.wifi"):
         if sname not in sec or sec[sname][2] == 0:
             continue
         addr, _, size = sec[sname]

@@ -10,8 +10,8 @@
 # For each folder here with a Cargo.toml (a game crate):
 #   1. compile it for the ESP32 (xtensa-esp32-none-elf, "esp" toolchain)
 #      as one library file, with the game kit's entry function in it;
-#   2. link it for the two game slots with chip/game.x (code 56 KB at
-#      0x4009_2000, data 48 KB at 0x3FFF_4000 on 2026-11-17), as the
+#   2. link it for the two game slots with chip/game.x (code 80 KB at
+#      0x4008_C000, data 48 KB at 0x3FFF_4000 on 2026-11-28), as the
 #      loader experiment did (experiments/native-loader/build-game.sh);
 #   3. print the sizes, and FAIL when the code is bigger than the code
 #      slot and the spill together, or when the code past the code slot

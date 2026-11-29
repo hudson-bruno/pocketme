@@ -206,8 +206,16 @@ what the compiler and linker made.
   [boards/cyd/hot-check.py](../boards/cyd/hot-check.py) checks a built
   firmware: every listed function found and in its part of the block,
   no flash call out of the block from the timed paths except panics,
-  the literals inside it, and its size in cache lines. The last line of
-  its output is the summary and ends `ok` or `FAILED`.
+  the literals inside it, and its size in cache lines; in a build with
+  the gamepad it also expects the Bluetooth controller's code
+  (`.bt_flash`) right between the other flash code and the block. The
+  last line of its output is the summary and ends `ok` or `FAILED`.
+- **The link itself.** The firmware's linker scripts stop the link when
+  the console's RAM code or heap would reach a game slot, when the
+  console's RAM code leaves less than the 8 KB kept free for a WiFi
+  driver below the code slot (`WIFI RESERVE`), and, with the gamepad,
+  when the Bluetooth controller's code did not all go to flash
+  (`BT FLASH`).
 - **The firmware's flash windows for games.**
   [boards/cyd/game-flash-check.py](../boards/cyd/game-flash-check.py)
   checks that the windows sit where `game_api::layout` says and hold
@@ -234,11 +242,11 @@ neither opens the serial port or flashes anything.
 |---|---|---|
 | Builds the games for the chip and checks they fit | yes | yes (the firmware's demo card embeds them) |
 | Format check, clippy with warnings as errors, tests | 25 folders: the shared crates, the simulator and every game, each with default and all features; the simulator also with no window | the three PC-tested firmware crates (hci-rules, send-plan, handover); the firmware itself gets the format check |
-| Builds for the chip | the shared crates, compile only, for the ESP32 and for a bare PC target with no standard library | the firmware: clippy on 11 feature sets, then 154 builds |
-| Checks on built files | game files (load, stack frames, flash parts) | the same game files, plus the firmware's hot block, game slots and game flash windows on 7 of the builds |
+| Builds for the chip | the shared crates, compile only, for the ESP32 and for a bare PC target with no standard library | the firmware: clippy on 13 feature sets, then 156 builds |
+| Checks on built files | game files (load, stack frames, flash parts) | the same game files, plus the firmware's hot block, game slots and game flash windows on 9 of the builds |
 | Runs | the simulator once, three frames to a PNG; checks the no-window build pulls in no SDL3 | nothing |
-| Takes | about 75 seconds after a change (its README) | about 22 minutes (the script's own header) |
-| Last line | `check: ok` | `all 154 builds ok` |
+| Takes | about 75 seconds after a change (its README) | about 22 minutes for 154 builds (2026-11-23; the script's own header) |
+| Last line | `check: ok` | `all 156 builds ok` |
 
 **The PC script** checks, in its own folder, each crate on its list:
 `game-api`, `game-kit`, `game-3d`, `board-api`, `console-video`,
@@ -253,17 +261,20 @@ tests use SDL's "offscreen" driver, so no window appears.
 features (`demo-card`, `sd-card`, `touch`, `link`, `tour`,
 `wide-strips`, `store`): 128 one-core builds. Then 9 builds with the
 gamepad (`pad`), a measuring switch or the boot animation, 10 with the
-second core (`core2`), and 7 builds that are checked after linking, all
+second core (`core2`), and 9 builds that are checked after linking, all
 with the gamepad: two cores and one, each with and without the boot
 animation; the same two with the boot animation and the game flash
-parts; and the two-core one with the boot animation and the measuring
-switch `xip-probe`. Each of those 7 must contain the game slots'
-start-up log lines (the two with game flash parts also the flash part
+parts, each with and without `pair` (the settings screen and pad
+pairing); and the two-core one with the boot animation and the measuring
+switch `xip-probe`. Each of those 9 must contain the game slots'
+start-up log lines (the four with game flash parts also the flash part
 check's), and must pass `hot-check.py`, `xip-check.py` and
 `game-flash-check.py` (the last two with `--absent` on the builds
 without that feature). A failure
-prints `FAILED (build)`, `FAILED (game slots)`, `FAILED (game flash)`,
-`FAILED (hot-check)` or `FAILED (xip-check)`. It builds into its own
+prints `FAILED` (in those 9: `FAILED (build)`, `FAILED (game slots)`,
+`FAILED (game flash)`, `FAILED (hot-check)` or `FAILED (xip-check)`), and
+`FAILED (time limit)` when a build did not end within `CYD_BUILD_LIMIT`
+seconds (600 when not set). It builds into its own
 folder, so the firmware ready to flash is left as it was, and it refuses
 to run while one of the measuring variables of `build.rs`
 (`CYD_LAYOUT_PAD`, `CYD_DEMO_EXTRA`) is set.
@@ -284,10 +295,13 @@ The board is judged through its own serial port.
 - **The log.** At start the firmware logs what matters for the
   layout: the `panel:` line (after any change to the memory layout it
   must say `fastest_read_us=17` and `calibrated=true`), the line
-  `game slots ok: code 0x40092000 + 57344 bytes, ...` that compares
-  the linker's slots with the loader's, and, with the settings store or
+  `game slots ok: code 0x4008c000 + 81920 bytes, ...` that compares
+  the linker's slots with the loader's, the `mem when=start` line with
+  `iram_left=` (the executable RAM left below the code slot: 16976 in
+  the owner's build with the gamepad, 2026-11-28), and, with the settings store or
   the gamepad, the CRC-32 of the saved pairing area, which shows the
-  area unchanged without ever reading it to the PC. Every 30 seconds it
+  area unchanged (unless a pad was paired or forgotten) without ever
+  reading it to the PC. Every 30 seconds it
   logs its measurements (`perf`, `card`, `screen`, `mem`); the `send`
   report counts windows sent `late` and windows that `crossed` the
   panel's drawing line.

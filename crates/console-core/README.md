@@ -167,9 +167,10 @@ back home instead, the board must:
    time is a real fault: stop as today), and after a jump, answer
    every later call with `ABORTED` until the next `start_game`.
 4. In `end_game`: forget the game's entry and table, and clear the two
-   game slots (code 56 KB at 0x4009_2000, data 48 KB at 0x3FFF_4000)
+   game slots (code 80 KB at 0x4008_C000, data 48 KB at 0x3FFF_4000)
    so nothing of the first game is left for the next one. boards/cyd
-   does this part already (about 1.1 ms).
+   does this part already (about 1.1 ms, measured with the 56 KB code
+   slot it had until 2026-11-28).
 5. Optionally treat a CPU fault (a bad memory read or write, an illegal
    instruction) the same way when the faulting address is inside the
    game's code slot.

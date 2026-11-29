@@ -90,10 +90,19 @@ in those parts is NOT CHECKED. HIGH and MAX with the spray have not
 been timed on the board.
 
 The size on the chip (MEASURED, `games/build-chip.sh` with this folder,
-2026-11-23, this build):
+2026-11-23, this build, with the 56 KB code slot of then; the code ran
+4,252 bytes past the slot into the spill, `games/README.md`):
 
 ```text
 DRIVE3D  code  61596 of 57344 (+4252 past the slot)   data  36892 (constants 26360, starting values 10528, zeroed 4)   room left 8008 of 106496
+```
+
+Since 2026-11-28 the code slot is 80 KB and DRIVE3D fits it without the
+spill: code 61,596 of 81,920 bytes (75 %), data 37,068 of 49,152 (75 %)
+(MEASURED ON THE PC, `games/build-chip.sh`, 2026-11-28):
+
+```text
+DRIVE3D  code  61596 of 81920 (+0 past the slot)   data  37068 (constants 26536, starting values 10528, zeroed 4)   room left 32408 of 131072
 ```
 
 The biggest stack frame is the start (`restart`), 10,576 bytes (limit

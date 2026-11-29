@@ -119,9 +119,10 @@ uses only `game-kit`.
 
 ## Numbers
 
-Chip build (`games/build-chip.sh games/rooftop`, 2026-11-23): code
-19,460 of 57,344 bytes (34 %), data 8,556 of 49,152 bytes (17 %:
-constants 8,288, starting values 264, zeroed 4). Home tile art: 688 bytes.
+Chip build (`games/build-chip.sh games/rooftop`, 2026-11-28, with the
+80 KB code slot; with the 56 KB slot it was 34 % on 2026-11-23): code
+19,460 of 81,920 bytes (24 %), data 8,628 of 49,152 bytes (18 %:
+constants 8,360, starting values 264, zeroed 4). Home tile art: 688 bytes.
 
 Pixels per frame, in picture pixels (160 by 120 = 19,200), from
 `tests/pixels.rs` with the console's own diff rule:

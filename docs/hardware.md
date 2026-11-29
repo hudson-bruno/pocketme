@@ -108,8 +108,8 @@ the linker scripts are generated from it.
 flowchart TB
     subgraph IBUS["Instruction bus"]
         direction LR
-        I1["0x40080000<br>console code in RAM<br>73,728 bytes"]
-        I2["0x40092000<br>game code slot<br>57,344 bytes"]
+        I1["0x40080000<br>console code in RAM<br>49,152 bytes"]
+        I2["0x4008C000<br>game code slot<br>81,920 bytes"]
         I3["0x400A0000<br>spill: the data slot<br>seen as code,<br>up to 48 KB"]
         I4["0x400C0000<br>RTC fast memory, 8 KB<br>radio set-up code"]
         I1 --> I2 --> I3 --> I4
@@ -130,8 +130,8 @@ flowchart TB
 
 | Region | Address | Size | Kind |
 |---|---|---|---|
-| Console code in instruction RAM | 0x40080000 | 73,728 bytes | designed |
-| Game code slot | 0x40092000 | 57,344 bytes (56 KB) | designed |
+| Console code in instruction RAM | 0x40080000 | 49,152 bytes | designed |
+| Game code slot | 0x4008C000 | 81,920 bytes (80 KB) | designed |
 | Game data slot | 0x3FFF4000 | 49,152 bytes (48 KB) | designed |
 | Spill (code past the code slot) | 0x400A0000 | at most 48 KB, shared with the data slot | designed |
 | Heap | 0x3FFE7E30 | 49,616 bytes | designed |
@@ -142,7 +142,9 @@ flowchart TB
 | Radio's private data RAM | 0x3FFB0000 | first 64 KB | gamepad build only |
 
 The code slot was 64 KB until 2026-11-17 and shrank to 56 KB because
-the radio's dual-mode controller needs its own RAM code. The data slot
+the radio's dual-mode controller needs its own RAM code. On 2026-11-28
+it grew to 80 KB at 0x4008C000, when that controller code moved into
+flash (below). The data slot
 was fixed at 48 KB, ending at SRAM1's end, on 2026-11-19. The cache area
 of the second core at 0x40078000 is not used.
 
@@ -154,11 +156,12 @@ bus. Code fills the data slot from the top down; constants and
 variables fill it from the bottom up. The one rule is:
 
 > code past the slot + constants + starting values + zeroed ≤ 48 KB,
-> and all code ≤ 106,496 bytes
+> and all code ≤ 131,072 bytes
 
-Three games use it, measured as built sizes:
+No game uses it today. With the 56 KB code slot (until 2026-11-28)
+three games did, measured as built sizes:
 
-| Game | Bytes past the code slot |
+| Game | Bytes past the code slot (56 KB slot) |
 |---|---|
 | DRIVE3D | 4,252 |
 | PROTO3D | 15,824 |
@@ -167,19 +170,41 @@ Three games use it, measured as built sizes:
 ### Instruction RAM with the gamepad
 
 The radio's libraries made instruction RAM the tightest resource. In
-the build with the gamepad (from the linker map):
+the owner's build with the gamepad (two cores), from the linker,
+2026-11-28, against the same build before that day:
 
-| Part | Bytes |
-|---|---|
-| Interrupt vectors | 1,024 |
-| RAM code of esp-hal, esp-rtos, esp-radio, flash routines, scanline read | 24,076 |
-| Bluetooth controller library (about 33,100) and the rest of the radio's set-up library (7,000) | 40,368 |
-| Radio set-up code moved to RTC fast memory | 7,636 (not counted here) |
-| **Left below the game code slot** | **8,260** |
+| Part | Bytes | Before 2026-11-28 |
+|---|---|---|
+| Interrupt vectors | 1,024 | 1,024 |
+| RAM code of esp-hal, esp-rtos, esp-radio, flash routines, scanline read | 24,128 | 24,128 |
+| Radio code in RAM: the set-up library (7,024), and before 2026-11-28 the Bluetooth controller library (about 33,100) | 7,024 | 40,368 |
+| Radio set-up code moved to RTC fast memory (not counted here) | 7,636 | 7,636 |
+| **Left below the game code slot** | **16,976** | **8,208** |
+| Game code slot | 81,920 | 57,344 |
 
-That table is the one-core build. With two cores, 56 bytes more must run
-from RAM and 8,204 bytes are left. Without the gamepad, 52,608 bytes
-are left.
+Since 2026-11-28 the Bluetooth controller's RAM code (33,110 bytes in
+RAM; 33,384 bytes in flash, where its calls are longer) is linked into
+flash in every build with the gamepad, in a section of its own
+(`.bt_flash`) just before the timed screen code. Espressif keeps that
+code in RAM and has no flash variant of the library for the original
+ESP32, so this is the project's own choice. It is safe because flash
+code never runs while the flash cache is off: the console's flash
+writes run with the first core's interrupts off and the second core
+parked, and the controller's interrupts are all level 1 on the first
+core. Measured on the board with a real pad, two cores: as many late
+pictures as with the code in RAM, no link drops, and a console step 4
+to 7 % longer while the pad sends reports (about 1 % without a pad).
+One core with the gamepad was not measured.
+
+Of the 16,976 bytes left, 8,192 are kept free for a WiFi driver, which
+is not in the firmware: the firmware's link stops when the console's
+own RAM code leaves less than that below the slot. The figure is the
+RAM code that Espressif's WiFi libraries keep in RAM whatever their
+options (6,070 bytes, measured from the libraries) plus an estimate of
+1.0 to 1.6 KB for the driver around it; no WiFi build was linked.
+
+Before 2026-11-28 the one-core build with the gamepad left 8,260 bytes
+below the 56 KB slot, and the build without the gamepad 52,608.
 
 ### The stack
 
@@ -238,15 +263,18 @@ flowchart TB
 The firmware image of the build with the gamepad and the game flash
 parts, built on the PC on 2026-11-22 with MERCATOR's first flash part,
 was 1,845,952 bytes (45.43 % of the app partition), and 1,675,632
-bytes (41.24 %) without the flash parts. A game may keep part of its
+bytes (41.24 %) without the flash parts. The owner's build of
+2026-11-28, with the Bluetooth controller's code in flash, was
+2,002,400 bytes (49.28 %). A game may keep part of its
 code and constants in two reserved windows of the firmware's own flash
 (128 KB of code at 0x400D0020, 64 KB of read-only data at 0x3F400120);
 only MERCATOR does. The console never writes, erases or remaps that
 flash.
 
-### The settings area: the only place the console writes
+### The settings area
 
-The firmware has exactly two ways to the flash. One reads the pairing.
+The firmware has exactly two ways to the flash. One reads the pairing
+(and, in builds with `pair`, adds to it, below).
 The other is the settings store, and every write and erase it makes is
 checked to lie in 0x3FE000..0x400000, twice (by the store and again by
 the firmware's own flash wrapper). A write or erase runs with interrupts off.
@@ -266,16 +294,24 @@ any moment. Measured on the board on 2026-11-17, with the flash at
 It holds the brightness and, in builds with the boot animation, the
 BOOT ANIM choice (FULL, SHORT or OFF).
 
-### The pairing area: never written, never read out
+### The pairing area: never erased by the console, never read out
 
 The saved gamepad pairing lives in the first two 4 KB sectors of `nvs`
-(0x9000..0xB000), written by a separate test firmware
-([crates/pad-store](../crates/pad-store/README.md)). It holds up to four
+(0x9000..0xB000), in the format of
+[crates/pad-store](../crates/pad-store/README.md). It holds up to four
 pads. The link keys are stored as plain bytes, not encrypted.
 
-The console only reads this area, and only at start. Its reader has no
-write or erase method. It prints the area's CRC-32 to the log at every
-start and never the bytes, so the log shows the area is unchanged
+Without the feature `pair` the console only reads this area, and only
+at start. Its reader has no write or erase method. With `pair` it also
+writes it, but only when the player pairs or forgets a pad on the
+GAMEPADS screen: it appends 32-byte records and zeroes old ones,
+through a door in [src/pairing.rs](../boards/cyd/src/pairing.rs) that
+checks the range and refuses every erase. Of the firmware here, only
+the test firmware
+[experiments/bt-gamepad-test](../experiments/bt-gamepad-test/README.md)
+erases the area or cleans it up when its free records run out. The
+console prints the area's CRC-32 to the log at every start and never
+the bytes, so the log shows the area is unchanged
 without exposing a key. The project's rules forbid erasing the whole
 flash or reading this area back to a PC.
 
@@ -305,15 +341,16 @@ of heap compared with LE only
 |---|---|
 | [pad-proto](../crates/pad-proto) | the classic host itself, no heap: HCI (the packets between host and controller), ACL, L2CAP, SDP and HID |
 | [pad-view](../crates/pad-view/README.md) | turns HID reports into buttons, sticks and motion for four GuliKit modes (XInput, DInput, Android/iOS, Switch) and generic HID |
-| [pad-store](../crates/pad-store/README.md) | reads the saved pairings from flash |
-| [pad-host](../crates/pad-host) | ties the three together for the console; always reconnect-only |
+| [pad-store](../crates/pad-store/README.md) | reads the saved pairings from flash; with `pair`, adds or forgets one without erasing |
+| [pad-host](../crates/pad-host) | ties the three together for the console; reconnect-only outside the pairing window of the feature `pair` |
 
 ### Reconnect-only, in two layers
 
-The console firmware never searches for devices, is never
-discoverable, never starts a connection and never pairs. It only keeps
-page scan on, which lets a pad that was paired before call in. Two
-independent layers enforce this:
+The console firmware is never discoverable. Outside a pairing window
+(feature `pair`, below) it never searches for devices, never starts a
+connection and never pairs. It only keeps page scan on, which lets a
+pad that was paired before call in. Two independent layers enforce
+this:
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 600}}}%%
@@ -327,19 +364,30 @@ flowchart LR
    inside the host.
 2. The `Gate` in [boards/cyd/hci-rules](../boards/cyd/hci-rules) checks
    every packet sent to the controller against an allow-list. It never
-   lets through inquiry, Create Connection, any "yes" to a pairing,
-   inquiry scan, or anything Low Energy.
+   lets through inquiry scan, a PIN code (PIN Code Request Reply) or
+   anything Low Energy, and
+   outside a pairing window never inquiry, Create Connection or any
+   "yes" to a pairing.
 
 Logs print at most the last two bytes of a device address, and tests
 fail if a key or full address reaches any output.
 
 ### Pairing
 
-Pairing is done by a separate test firmware,
-[experiments/bt-gamepad-test](../experiments/bt-gamepad-test/README.md).
-It is the only firmware that searches, pairs (Secure Simple Pairing,
-"just works") and saves keys; a normal build is flashed afterwards.
-Pairing from the console's own menu is not built.
+With the feature `pair` (in the owner's builds with the gamepad) the
+console pairs a pad itself. The player opens GAMEPADS, the first tile
+of the home row, picks + PAIR PLAYER 1 and then one of the pads the
+search found; the console calls that one pad and pairs it with Secure
+Simple Pairing ("just works"). This works only while no pad is saved:
+one Player 1 pad at a time, forgotten on the same screen before another
+is paired. The search lasts 60 s and the call 30 s; the gate's window
+closes by itself after at most 120 s, when the player leaves the page,
+or on any failure.
+
+The separate test firmware
+[experiments/bt-gamepad-test](../experiments/bt-gamepad-test/README.md)
+also searches, pairs and saves keys, and is the only firmware that
+erases or cleans up the pairing area.
 
 ### What the radio costs
 
@@ -355,6 +403,11 @@ sizes from the linker):
 | Console loop starts after the clock started | 573 ms | 1,061 to 1,069 ms |
 | Flash code added | | 323,040 bytes |
 | Flash constants added | | 60,804 bytes |
+
+Those are the figures of 2026-11-17, with the 56 KB code slot. Since
+2026-11-28 the controller's RAM code runs from flash, so the gamepad
+build takes about 33 KB more flash and 33,344 bytes less instruction
+RAM ([Instruction RAM with the gamepad](#instruction-ram-with-the-gamepad)).
 
 The radio starts in 374 to 391 ms and reading the pairings takes 8.8 to
 9.0 ms. While waiting for a pad, page scan opens an 11.25 ms window

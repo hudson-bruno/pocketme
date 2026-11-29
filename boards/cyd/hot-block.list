@@ -19,8 +19,9 @@
 #          only the readable parts.
 #
 # The order of the lines is the order in the block. The block comes
-# right after all other flash code (.text_hot right behind .text, so the
-# image keeps one flash code segment): its address moves whenever other
+# right after all other flash code (.text_hot right behind .text, or behind
+# .bt_flash in a build with the radio, so the image keeps one flash
+# code segment): its address moves whenever other
 # code grows or shrinks. That does not matter, because what counts is
 # the block's own lines: a window part of at most 512 cache lines (16 KB)
 # and a block of at most 1024 (32 KB) never put three of its lines in

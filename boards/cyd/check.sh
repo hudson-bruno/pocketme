@@ -2,8 +2,9 @@
 # Checks the CYD firmware without the board: the real game files first
 # (games/build-chip.sh), the radio's HCI rules (hci-rules: format, clippy,
 # PC tests), the screen's timing rules (send-plan: the same), the two
-# cores' hand-over (handover: the same), formatting, clippy on both
-# worlds (two cores, the default, and one core), and a build of every
+# cores' hand-over (handover: the same), formatting, a guard against
+# pad-store write calls in src/, clippy on both worlds (two cores, the
+# default, and one core), and a build of every
 # combination of the 7 other features without core2 (128 one-core
 # builds) plus nine with the gamepad (pad), the measuring switch send-ab
 # or the boot animation boot-gather, and ten with the second core
@@ -19,7 +20,10 @@
 # and the parts in them; the other sets by game-flash-check.py --absent),
 # and the two-core one once more with the measuring switch xip-probe,
 # checked by hot-check.py and xip-check.py (the probe block):
-# 156 builds, about 22 minutes.
+# 156 builds (the 154 before `pair` took about 22 minutes, 2026-11-23).
+# No build may take longer than CYD_BUILD_LIMIT seconds (a whole number
+# above 0; 600 when not set): a linker that never ends shows as "FAILED
+# (time limit)" instead of a run that never ends.
 # Never opens the serial port, never flashes. It refuses to run with the
 # measuring switches CYD_LAYOUT_PAD or CYD_DEMO_EXTRA set (build.rs reads
 # them; they would change every build and move the hot block).
@@ -35,6 +39,13 @@ for v in CYD_LAYOUT_PAD CYD_DEMO_EXTRA; do
         exit 1
     fi
 done
+
+# The longest one build may take, in seconds (see limited_build below).
+limit="${CYD_BUILD_LIMIT:-600}"
+if ! [[ "$limit" =~ ^[1-9][0-9]*$ ]]; then
+    echo "check.sh: CYD_BUILD_LIMIT must be a whole number of seconds above 0"
+    exit 1
+fi
 
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here"
@@ -148,15 +159,73 @@ for joined in "core2" "demo-card,touch,link,store,core2" "demo-card,touch,link,s
 done
 
 echo "== build every feature combination"
-# One build; on failure the linker's own HOT BLOCK or GAME SLOT message
-# (build.rs's guards), if that is why.
+# The messages of the link's own guards: HOT BLOCK, GAME SLOT, BT FLASH,
+# WIFI RESERVE and GAME FLASH (build.rs's and game-slots.x's) and RTC
+# FAST (rtc-fast-phy.x's).
+guards='\(HOT BLOCK\|GAME SLOT\|BT FLASH\|WIFI RESERVE\|GAME FLASH\|RTC FAST\):.*'
+# The time limit of one build ($limit, set at the top). GNU ld once went
+# round for ever without a message (README, "The Bluetooth controller's
+# code in flash"); with the limit that is a failed build, not a run that
+# hangs. A build takes seconds; the first one, which compiles everything,
+# a few minutes on a slow or busy PC.
+#
+# timeout puts cargo and everything it starts into a process group of
+# their own, so that all of it can be stopped at the limit; a Ctrl-C at
+# the terminal therefore does not reach them. So the build runs in the
+# background, the script waits for it, and on Ctrl-C (or TERM, or the
+# terminal closing) the script tells timeout to stop the build and then
+# ends itself.
+build_log="$(mktemp)"
+trap 'rm -f "$build_log"' EXIT
+stop_build() {
+    local pids
+    # Every background job is a build's timeout (at most one at a time).
+    pids="$(jobs -p)"
+    if [ -n "$pids" ]; then
+        # shellcheck disable=SC2086
+        kill -TERM $pids 2>/dev/null || true
+        wait 2>/dev/null || true
+    fi
+    echo
+    echo "check.sh: stopped"
+    exit 130
+}
+trap stop_build HUP INT TERM
+# One cargo build of the feature set $1 under the time limit. Leaves the
+# build's output in `err` and returns 0 when it built, 124 when it was
+# stopped at the limit (timeout says 137 when that took the second,
+# harder signal; that is turned into 124 here, and so is a SIGKILL that
+# something else sent to cargo itself) and cargo's status otherwise
+# (also when the system, short of memory, killed rustc or the linker).
+limited_build() {
+    local status=0
+    timeout --kill-after=10 "$limit" \
+        cargo build --release --offline --quiet --no-default-features --features "$1" \
+        >"$build_log" 2>&1 &
+    wait $! 2>/dev/null || status=$?
+    err="$(<"$build_log")"
+    if ((status == 137)); then status=124; fi
+    return "$status"
+}
+# What a failed build shows: that it ran into the time limit, or the
+# guard's message when a guard stopped the link, or ($2 = tail) the
+# build's last lines.
+why_failed() {
+    if (($1 == 124)); then
+        echo "the build did not end within $limit seconds (CYD_BUILD_LIMIT), or was killed: a linker that goes round for ever?"
+    elif ! echo "$err" | grep -o "$guards"; then
+        if [ "${2-}" = tail ]; then echo "$err" | tail -n 20; fi
+    fi
+}
+# One build; on failure the guard's message, if a guard is why.
 build() {
-    local err
-    if err="$(cargo build --release --offline --quiet --no-default-features --features "$1" 2>&1)"; then
+    local err status=0
+    limited_build "$1" || status=$?
+    if ((status == 0)); then
         echo ok
     else
-        echo FAILED
-        echo "$err" | grep -o '\(HOT BLOCK\|GAME SLOT\):.*' || true
+        if ((status == 124)); then echo "FAILED (time limit)"; else echo FAILED; fi
+        why_failed "$status"
         failed=$((failed + 1))
     fi
 }
@@ -222,7 +291,8 @@ total=$(((1 << n) + ${#radio_sets[@]} + ${#core2_sets[@]}))
 # function found and in its part of the block, nothing in the timed
 # paths calling flash code outside it, its literals inside it, the parts
 # above their floors and small enough for the flash cache. A broken link (build.rs's own guards)
-# shows as "FAILED (build)", the guard's faults as "FAILED (hot-check)";
+# shows as "FAILED (build)", a build stopped at the time limit as "FAILED
+# (time limit)", the guard's faults as "FAILED (hot-check)";
 # the guard's last line (sizes, cache lines left) is shown either way.
 # Each of these builds must also hold the game slots' start-up log lines
 # (slots ok, spill mirror ok and WRONG), else "FAILED (game slots)".
@@ -251,9 +321,11 @@ for joined in "demo-card,touch,link,store,pad,core2,boot-gather" "demo-card,touc
     case ",$joined," in *,game-flash,*) gflash=("${CYD_GAME_FILES:-$here/target/chip-games/files}") ;; *) gflash=(--absent) ;; esac
     printf '%-55s ' "[$joined]"
     total=$((total + 1))
-    if ! err="$(cargo build --release --offline --quiet --no-default-features --features "$joined" 2>&1)"; then
-        echo "FAILED (build)"
-        echo "$err" | grep -o '\(HOT BLOCK\|GAME SLOT\):.*' || echo "$err" | tail -n 20
+    status=0
+    limited_build "$joined" || status=$?
+    if ((status != 0)); then
+        if ((status == 124)); then echo "FAILED (time limit)"; else echo "FAILED (build)"; fi
+        why_failed "$status" tail
         failed=$((failed + 1))
         continue
     fi

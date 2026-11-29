@@ -162,13 +162,14 @@ The game's state is 1,712 bytes (`SLOT` in the chip file).
 
 ## Numbers
 
-Chip build (`games/build-chip.sh games/lander`, 2026-11-23), from the
+Chip build (`games/build-chip.sh games/lander`, 2026-11-28, with the
+80 KB code slot; it was 56 KB, 57,344 bytes, before that day), from the
 build's own report:
 
 | | used | slot | left |
 |---|---|---|---|
-| code | 28,512 bytes | 57,344 | 28,832 |
-| data | 9,572 bytes (constants 7,856, starting values 1,712, zeroed 4) | 49,152 | 39,580 |
+| code | 28,512 bytes | 81,920 | 53,408 |
+| data | 9,652 bytes (constants 7,936, starting values 1,712, zeroed 4) | 49,152 | 39,500 |
 
 Screen cost per picture, from `tests/cost.rs` at 30 pictures a second
 (RATE 30, which the tests' loop sets; game pixels; one picture is

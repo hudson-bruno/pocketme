@@ -68,7 +68,8 @@ wide-strips = []
 # (src/pad_radio.rs). Reconnect-only: the saved pairings are read once at
 # start, read only (src/pairing.rs); the console is connectable (page
 # scan) but never discoverable; only a saved pad may call; it never
-# searches, never calls anyone, never pairs, never writes flash. Every
+# searches, never calls anyone, never pairs, never writes flash (without
+# `pair`, below, which adds a pairing window). Every
 # packet to the controller passes the gate of hci-rules, which knows the
 # saved pads' addresses (src/hci.rs). With `link`, `boardctl pad` plays a
 # pad without the radio (injected reports). See README "The gamepad".
@@ -178,7 +179,10 @@ hci-rules      = { path = "hci-rules", optional = true }
 # heap, no unsafe; tested on the PC with scripted controllers.
 pad-host       = { path = "../../crates/pad-host", optional = true }
 # The saved pairings' format (pad feature only): read only, through
-# pad-host; here for the partition table look-up (find_nvs).
+# pad-host, and here for the partition table look-up (find_nvs); with
+# `pair` also Store::attach, save_new and forget (src/pairing.rs,
+# PairingDoor: appends records and zeroes older ones of the same
+# address, inside 0x9000..0xB000 only; never erases).
 pad-store      = { path = "../../crates/pad-store", optional = true }
 
 # Versions as in the experiments for this board, known to work together.

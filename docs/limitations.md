@@ -19,9 +19,12 @@ lift it. Items that were planned and shelved are listed in
   gamepad; the other games have touch controls, some of them simpler
   than the pad's (see [hardware.md](hardware.md#touch-and-the-boot-button)).
 - **520 KB of RAM and no external RAM.** Every slot, buffer and stack
-  is carved out of that. With the gamepad, 8,260 bytes of instruction
-  RAM are left below the game code slot (8,204 with two cores); new
-  code that must run from RAM has almost nowhere to go.
+  is carved out of that. In the owner's build with the gamepad (two
+  cores, 2026-11-28), 16,976 bytes of instruction RAM are left below
+  the game code slot, and 8,192 of them are kept for a WiFi driver that
+  is not built; the firmware's link stops when the console's own RAM
+  code eats into that reserve, so new code that must run from RAM has
+  8,784 bytes to go to.
 - **Resistive touch with a guessed calibration.** The mapping from raw
   readings to screen pixels is still the first guess, and the source
   marks it unproven in landscape. Whether short taps stay taps and
@@ -89,11 +92,18 @@ lift it. Items that were planned and shelved are listed in
 
 ## Games
 
-- **Fixed slots.** Code gets 56 KB of instruction RAM and data 48 KB.
+- **Fixed slots.** Code gets 80 KB of instruction RAM and data 48 KB.
   Code may run on into the data slot, but code past the slot,
   constants, starting values and zeroed variables together must fit in
-  48 KB. MERCATOR had 2,816 bytes of the slots left on 2026-11-23.
-  Moving a slot means rebuilding every game.
+  48 KB. MERCATOR, the biggest game in RAM, had 26,992 bytes of the
+  slots left on 2026-11-28 (2,816 with the 56 KB code slot on
+  2026-11-23). Moving a slot means rebuilding every game.
+- **Old game files are refused.** A game file built for the 56 KB code
+  slot of before 2026-11-28 gets GAME FOR OTHER CODE SLOT on today's
+  console, and a new one is refused by an older console; every game
+  must be rebuilt with `games/build-chip.sh`. A firmware with the
+  built-in demo card holds its own games, so it is always consistent
+  with itself.
 - **Code slot access is by whole words only.** A byte read from
   instruction RAM stops the chip, so constants and strings must live in
   the data slot.
@@ -118,13 +128,15 @@ lift it. Items that were planned and shelved are listed in
 - **One radio pad.** The Bluetooth gamepad is always player 1. Players
   2 to 4 exist in the game interface but, on the board, only as cable
   pads driven over the debug link.
-- **Pairing needs another firmware.** The console firmware never
-  pairs. A pad is paired by flashing a separate test firmware, then a
-  normal build again. Pairing from the console was planned and not
-  built.
+- **One saved pad from the console.** A build with the feature `pair`
+  pairs a pad from the GAMEPADS screen, but only one Player 1 pad at a
+  time: a saved pad must be forgotten first. A build without `pair`
+  never pairs. When the pairing area's free records run out (NO ROOM),
+  only the separate test firmware can clean it up (erasing the whole
+  flash also empties it, and forgets the pad).
 - **Link keys are not encrypted.** The saved pairing sits in plain
-  bytes in the first 8 KB of the `nvs` partition. The console only
-  reads it and logs a checksum, never the bytes.
+  bytes in the first 8 KB of the `nvs` partition. The console logs only
+  a checksum of it, never the bytes.
 - **The switch-off fix is untested with the real pad.** A pad switched
   off once stayed "connected" for about 20 s. The fix (a 2 s link
   supervision timeout and a 1 s silence guard) was tested on the PC and
@@ -144,11 +156,31 @@ lift it. Items that were planned and shelved are listed in
   pad's address and has a radio nearby can make the console drop the
   real pad's link. The caller fails the key check and no key leaks; the
   pad calls again by itself or after a key press.
-- **Two cores and a real pad in play: not measured.** The second
+- **Two cores and a real pad in play: no long run.** The second
   core's long runs used the injected pad. The frame-rate runs of
   2026-11-18 had a gamepad connected, but their input came from scripted
-  keys, and the runs of 2026-11-23 had none connected. Whether the
-  radio's traffic makes some screen windows late is not checked.
+  keys, and the runs of 2026-11-23 had none connected. On 2026-11-28
+  late pictures were counted with the real pad connected (MERCATOR 2
+  of 8,680 with keys over the cable; the owner's own CAMBER races, 2 of
+  16,891), but no long run with the real pad in play was made.
+- **The Bluetooth controller's code runs from flash, by the project's
+  own choice.** Espressif keeps that code (33 KB, from its closed
+  library) in RAM and has no flash variant of the library for the
+  original ESP32; since 2026-11-28 every build with the gamepad runs it
+  from flash to give games an 80 KB code slot. It relies on no flash
+  code running while the flash cache is off (the console's flash
+  writes run with the first core's interrupts off and the second core
+  parked, and the controller's interrupts are all level 1 on the first
+  core). The firmware's link checks only that the code went to flash,
+  not that it is safe there; a new radio driver or library must be
+  tried on the board again.
+- **A pad makes the console's step longer.** With the controller code
+  in flash, the console's step is 4 to 7 % longer while a real pad
+  sends reports (MERCATOR 4,515 to 4,843 us on average), about 1 %
+  without a pad (two cores, measured on the board, 2026-11-28).
+- **One core with the gamepad is not measured** since the controller
+  code went to flash. There the controller's interrupts run flash code
+  on the core that also sends the picture.
 - **One button is missing in three modes.** In a live test on
   2026-11-16 the pad's C (screenshot) button showed nothing in XInput,
   Android and DInput modes.
@@ -166,9 +198,9 @@ lift it. Items that were planned and shelved are listed in
   `test-card`, `pad-proto`, `pad-view` and `pad-store` are tested by
   hand in their own folders. They also use the default toolchain,
   not a pinned one.
-- **The firmware check is long.** `boards/cyd/check.sh` builds 154
-  feature combinations and takes about 22 minutes. It never touches the
-  board.
+- **The firmware check is long.** `boards/cyd/check.sh` makes 156
+  builds; the 154 it made on 2026-11-23 took about 22 minutes. It never
+  touches the board.
 - **A second-core hang is checked on the PC only.** After 500 ms the
   console stops with a message; a test build exists for the board, but
   the case has not been seen there.

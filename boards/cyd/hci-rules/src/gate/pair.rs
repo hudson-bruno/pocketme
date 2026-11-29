@@ -1,9 +1,10 @@
 //! The pairing window (crate feature `pair`): the only time the gate lets
 //! the console search for a pad, call it and say yes to pairing.
 //!
-//! The window is opened from outside ([`Gate::arm`], by the firmware once
-//! it saw the BOOT button held) and closes by itself: every judgement
-//! takes the time, and past the window's deadline the gate is closed
+//! The window is opened from outside ([`Gate::arm`], by the firmware when
+//! the player starts a pairing on the GAMEPADS screen) and closes by
+//! itself: every judgement takes the time, and past the window's
+//! deadline the gate is closed
 //! again before anything is judged, whether or not anybody calls
 //! [`Gate::disarm`]. No window, however it is armed or bound, lasts past
 //! [`PAIR_WINDOW_MAX_MS`] from its arming.

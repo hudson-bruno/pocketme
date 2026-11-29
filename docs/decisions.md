@@ -130,21 +130,25 @@ the default.
 
 ### Fixed memory slots
 
-A game is loaded into two fixed places in RAM: a code slot of 56 KB in
+A game is loaded into two fixed places in RAM: a code slot of 80 KB in
 instruction RAM and a data slot of 48 KB
 ([crates/game-api](../crates/game-api/README.md), the only place these
 numbers are written). Fixed slots mean no relocation at load time: a
 game file is checked (header, CRC-32) and copied, and it runs. Moving a
 slot means rebuilding every game. The code slot shrank from 64 to 56 KB
 on 2026-11-17 to make room for the radio's RAM code, and the data slot
-was fixed at 48 KB on 2026-11-19.
+was fixed at 48 KB on 2026-11-19. On 2026-11-28 the code slot grew to
+80 KB, when the Bluetooth controller's RAM code moved into flash (see
+[Memory and flash](#the-bluetooth-controllers-ram-code-runs-from-flash)).
 
 ### Code may run on into the free data slot
 
 Approved 2026-11-19, passed on the board 2026-11-22. The two slots sit
 next to each other in memory, and most games use far less data than
 code. A game's code may therefore continue past the end of the code slot
-into the unused part of the data slot. Three games use this today.
+into the unused part of the data slot. Three games (MERCATOR, PROTO3D and
+DRIVE3D) used it with the 56 KB code slot; since the slot grew to 80 KB
+on 2026-11-28 none needs it, but it stays, checked at every start-up.
 
 ### A big game may keep part of itself in the firmware's flash
 
@@ -195,16 +199,18 @@ written from the Bluetooth specification
 
 ### Reconnect only
 
-The console firmware never searches for devices, is never discoverable,
-never starts a connection and never pairs. It only answers a pad that
-was paired before. Two independent layers enforce it: an allow-list on
+The console firmware is never discoverable, and outside a pairing
+window it never searches for devices, never starts a connection and
+never pairs. It only answers a pad that was paired before. Two independent layers enforce it: an allow-list on
 every packet sent to the Bluetooth controller
 ([boards/cyd/hci-rules](../boards/cyd/hci-rules)) and the protocol
 state machine's own configuration one layer up. A console in a pocket
 should not be something a stranger's device can talk to.
 
-Pairing a pad is done by a separate test firmware. Pairing from the
-console's own menu was planned and not built.
+With the feature `pair` a pad is paired from the console's GAMEPADS
+screen: the player opens a window of at most two minutes, and the
+console calls only the pad the player picked. The separate test
+firmware can still pair pads too.
 
 ### Four players in the interface
 
@@ -263,6 +269,32 @@ build) to check it. The
 story and the numbers are in
 [the firmware README](../boards/cyd/README.md#the-timed-paths-and-the-flash-cache-2026-11-18).
 
+### The Bluetooth controller's RAM code runs from flash
+
+Decided 2026-11-28. The radio driver puts the Bluetooth controller's
+code from Espressif's closed library in executable RAM: 33,110 bytes,
+which sat below the game's code slot. In every firmware with the radio
+that code is now linked into flash instead, and the RAM went to the
+games: the code slot grew from 56 KB to 80 KB. Only the radio's set-up
+library (7,024 bytes) stays in RAM, so the radio's RAM code went from
+40,368 to 7,024 bytes. Of the executable RAM below the slot, 8 KB is
+kept free for a WiFi driver; WiFi is not in the firmware.
+
+Measured on the board with two cores and a real pad (with the code in
+RAM against the same build with it in flash): as many late pictures as
+before (MERCATOR 5 of 8,528 with RAM, 2 of 8,680 with flash), no link
+drops. The cost: the console's step is 4 to 7 % longer while a pad
+sends reports (MERCATOR 4,515 to 4,843 us on average), about 1 %
+without a pad.
+
+Espressif keeps this code in RAM and has no flash variant of the
+library for the original ESP32, so this is the project's own choice,
+not a supported configuration. It is safe only because flash code never
+runs while the flash cache is off: the console's flash writes run with
+the first core's interrupts off and the second core parked, and the
+controller's interrupts are all level 1 on the first core. One core with the
+gamepad was not measured.
+
 ### Settings live away from the pairing
 
 The saved settings (brightness, the boot animation choice) are written
@@ -270,7 +302,8 @@ to their own two flash sectors, through a store that survives a power
 cut at any moment
 ([crates/settings-store](../crates/settings-store/README.md)). The
 firmware checks every write and erase against that range. The saved
-gamepad pairing is in another partition that the console never writes.
+gamepad pairing is in another partition, which the console writes only
+when the player pairs or forgets a pad (feature `pair`).
 
 ### Big values never go on the stack
 
@@ -284,7 +317,8 @@ the firmware built on 2026-11-23.)
 - **No operating system and no standard library** on the chip.
 - **No heap, no floating point, no `unsafe` in games.** A game depends
   on `game-kit` and, if it draws in 3D, on `game-3d`; on nothing else.
-- **No searching, pairing or advertising** in the console firmware.
+- **No advertising** in the console firmware, and no searching or
+  pairing outside the pairing window the player opens.
 - **No writes to the SD card.** The card is read only.
 - **No copied code** from GPL sources or from BTstack. The Bluetooth
   host is written from the specification.
@@ -296,8 +330,7 @@ These were studied or planned and are not in the build:
 - installing games from the SD card into flash (game code that comes
   with the firmware does run from flash: MERCATOR's flash part, on the
   board since 2026-11-23);
-- saved games;
-- pairing a gamepad from the console.
+- saved games.
 
 See also [limitations](limitations.md) for what the build that exists
 cannot do.

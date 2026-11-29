@@ -253,7 +253,7 @@ fn too_big_is_refused() {
 }
 
 /// Slots so big that header, code and data together pass 4 GB (only a
-/// test can make such slots; the chip's are 112 KB). The file could not
+/// test can make such slots; the chip's are 128 KB). The file could not
 /// have that size, so the header is refused before anything is read
 /// past it. (Second reader, step 3: before, the end of the file was
 /// worked out with a saturating sum, so the size check passed for a
@@ -533,15 +533,17 @@ fn after_a_failed_load_the_next_one_works() {
     assert_eq!(fake.data[..364], clean_slots.data[..364]);
 }
 
-/// The code slot was 64 KB at 0x4009_0000 until 2026-11-17; the owner
-/// then shrank it to 56 KB at 0x4009_2000 (game_api::layout) so the
-/// Bluetooth radio's RAM code fits below it. Games built for one layout
-/// must be refused by the other, with a clear message.
+/// The code slot has moved twice (game_api::layout): 64 KB at
+/// 0x4009_0000 until 2026-11-17, then 56 KB at 0x4009_2000 so that the
+/// Bluetooth radio's RAM code fitted below it, and 80 KB at 0x4008_C000
+/// since 2026-11-28, when that code went into flash. Games built for one
+/// layout must be refused by the other, with a clear message. The old
+/// layout here is the 56 KB one, the last before today's.
 #[test]
 fn a_game_for_another_slot_layout_is_refused() {
     let old = Slots {
-        code_addr: 0x4009_0000,
-        code_size: 65_536,
+        code_addr: 0x4009_2000,
+        code_size: 57_344,
         spill_size: 0,
         ..Slots::CONSOLE
     };
@@ -566,13 +568,13 @@ fn a_game_for_another_slot_layout_is_refused() {
     let (got, _, fake) = try_load(old_game.clone());
     assert_eq!(
         got.unwrap_err(),
-        LoadError::OtherCodeSlot { addr: 0x4009_0000 }
+        LoadError::OtherCodeSlot { addr: 0x4009_2000 }
     );
     assert_eq!(fake.touches(), 0);
     // ...and it loads on the console it was built for.
     let (got, _, fake) = try_load_into(old_game, old);
     assert!(got.is_ok(), "{got:?}");
-    assert_eq!(fake.code.len(), 65_536);
+    assert_eq!(fake.code.len(), 57_344);
 
     // The slot shrunk from the top (same start, 4,352 bytes less room):
     // a game that still fits loads; one with more code than the new slot
@@ -854,7 +856,7 @@ fn a_game_with_code_past_the_slot_lands_on_the_top_of_the_data_slot() {
     let (file, payload) = spill_game(SLOT + 8, 300, 64);
     let (got, _, fake) = try_load(file);
     let loaded = got.unwrap();
-    assert_eq!(loaded.header().code_size, 57_352);
+    assert_eq!(loaded.header().code_size, 81_928);
     // The code slot is full.
     assert_eq!(&fake.code[..], &payload[..SLOT as usize]);
     // The first word past the slot is the data slot's LAST word, the
@@ -931,13 +933,13 @@ fn code_and_data_that_exactly_fill_the_room_load() {
 
 #[test]
 fn code_over_slot_and_spill_is_refused() {
-    let (file, _) = spill_game(106_500, 0, 0);
+    let (file, _) = spill_game(layout::CODE_MAX + 4, 0, 0);
     let err = refused_before_writing(file);
     assert_eq!(
         err,
         LoadError::CodeTooBig {
-            size: 106_500,
-            room: 106_496
+            size: layout::CODE_MAX + 4,
+            room: layout::CODE_MAX
         }
     );
     assert_eq!(err.notice(), "GAME CODE TOO BIG");
@@ -964,7 +966,7 @@ fn an_old_console_refuses_a_spill_game_cleanly() {
         err,
         LoadError::CodeTooBig {
             size: SLOT + 4,
-            room: 57_344
+            room: SLOT
         }
     );
     assert_eq!(err.notice(), "GAME CODE TOO BIG");

@@ -216,9 +216,11 @@ Every number says how it was found:
   HEAVY, one core against two, 2026-11-18): `boards/cyd/README.md`,
   "One core or two". The numbers below were not redone from it.
 
-**Size on the chip** (COUNTED, `games/build-chip.sh`, 2026-11-23): code
-37,604 of 57,344 bytes (66 %); data 12,484 of 49,152 bytes (25 %:
-constants 12,040, starting values 440, zeroed 4).
+**Size on the chip** (COUNTED, `games/build-chip.sh`, 2026-11-28, with
+the 80 KB code slot): code 37,604 of 81,920 bytes (46 %); data 12,588
+of 49,152 bytes (26 %: constants 12,144, starting values 440, zeroed
+4). With the 56 KB slot it was code 37,604 of 57,344 (66 %) on
+2026-11-23.
 
 **Stack on the chip** (COUNTED from the chip build's machine code: the
 `entry a1, N` instruction at the start of each function, which reserves

@@ -7,10 +7,10 @@
 //! The rule is written out here again on purpose, from the slot sizes
 //! alone, not with `game_api::layout::fits`: a second way to say it.
 //!
-//! Loading is slow in a debug build (a full file is about 104 KB), so
+//! Loading is slow in a debug build (a full file is about 128 KB), so
 //! by default only 300 of the good cases are loaded, spread over the
 //! sweep. `SHARED_LOADS=all cargo test --test shared` loads every one
-//! (9,322; 36 seconds in a debug build, measured on the PC).
+//! (9,403; 7 seconds, measured on the PC).
 
 mod common;
 

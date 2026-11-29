@@ -504,7 +504,7 @@ copes.
 
 Round 3 (with ISLAND), MEASURED (chip build, a variant script kept
 outside the repository, which builds exactly what `games/build-chip.sh` builds at its own
-settings; slots: code 57,344, data 49,152):
+settings; slots: code 57,344 (the 56 KB code slot of then), data 49,152):
 
 | build | opt | overflow checks | code | data (constants, starting values, zeroed) |
 |---|---|---|---|---|
@@ -554,6 +554,11 @@ state is built in a frame of its own): code 46,428, data 48,836
 slot to spare. Largest stack frames (the build's own check,
 `games/chip/check_frames.py`): the kit's `restart` 6,000, `island`
 2,832, `city` 2,736; the kit's `update` is no longer among them.
+
+Since 2026-11-28 the code slot is 80 KB (81,920 bytes; it was 56 KB):
+code 46,428 of 81,920 bytes (57 %, 35,492 free), data 48,924 (42,968,
+5,952, 4) of 49,152, so 228 bytes of data slot to spare (MEASURED ON
+THE PC by `games/build-chip.sh`; the table in `games/README.md`).
 
 Earlier: round 2 code 27,476, data 27,348; before TRI SPIN and CITY
 code 20,636, data 19,700.
@@ -631,8 +636,8 @@ It was made in a folder outside git so it did not touch
 `games/` or the simulator. On 2026-11-22 it was copied to
 `games/bench`, its two paths in `Cargo.toml` were changed to
 `../../crates/...`, its test pictures moved to `.local/bench/shots/` at
-the repository root (git-ignored), and it was added in the six places
-CLAUDE.md names ("A new game touches six places"). So
+the repository root (git-ignored), and it was added in every place
+where CLAUDE.md said a new game must be named. So
 `games/build-chip.sh` builds it for the chip with today's settings
 (opt-level s, overflow checks on) and the CYD's demo card takes it too.
 The measuring variants (other optimisation levels) and the round

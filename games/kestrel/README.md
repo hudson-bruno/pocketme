@@ -219,9 +219,10 @@ Kinds of numbers here:
   (HIGH, one core against two, 2026-11-18): `boards/cyd/README.md`,
   "One core or two". The numbers below were not redone from it.
 
-**Size on the chip** (COUNTED, `games/build-chip.sh`, 2026-11-23):
-code 40,868 of 57,344 bytes (71 %, 16,476 free); data 20,796 of 49,152
-bytes (42 %: 17,400 of constants such as the models and the palette,
+**Size on the chip** (COUNTED, `games/build-chip.sh`, 2026-11-28, with
+the 80 KB code slot; with the 56 KB slot it was 71 % on 2026-11-23):
+code 40,868 of 81,920 bytes (50 %, 41,052 free); data 20,916 of 49,152
+bytes (43 %: 17,520 of constants such as the models and the palette,
 3,392 of starting values, 4 zeroed). The game's state (3,392 bytes, most of it
 the renderer's working lists) is built as a constant, so the start
 copies it into place instead of building it on the stack.
@@ -338,7 +339,7 @@ The tile picture is `art.txt` (check it with
 
 ## In the simulator
 
-KESTREL is in all five places listed in `games/README.md`:
+KESTREL is in every place listed in `games/README.md`, among them
 `boards/desktop/Cargo.toml`, `boards/desktop/src/games.rs`, `LINKED` in
 `make_sample_card.py` (the card's `INFO.TXT` is the same as this
 folder's), `CRATES` in `boards/desktop/check.sh` and `TILES` in

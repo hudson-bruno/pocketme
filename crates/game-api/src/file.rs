@@ -39,15 +39,18 @@ pub mod layout {
     /// game may keep only machine code and its literal pools here.
     /// Strings, tables and variables go to the data slot.
     ///
-    /// 56 KB since 2026-11-17 (owner's decision; it was 64 KB at
-    /// 0x4009_0000): the dual-mode radio needs 69,756 bytes of RAM code
-    /// below the slot (measured), and the flash driver about 1,156 more.
-    pub const CODE_SLOT_ADDR: u32 = 0x4009_2000;
-    /// Size of the code slot in bytes (56 KB). The slot ends at
+    /// 80 KB since 2026-11-28 (owner's decision). It was 64 KB at
+    /// 0x4009_0000 until 2026-11-17 and 56 KB at 0x4009_2000 after that,
+    /// while the Bluetooth controller's 33 KB of RAM code lay below the
+    /// slot. The CYD firmware now runs that code from flash (its
+    /// build.rs, `bt_flash`), which is what makes room for this size: a
+    /// firmware with the radio that kept it in RAM would not link.
+    pub const CODE_SLOT_ADDR: u32 = 0x4008_C000;
+    /// Size of the code slot in bytes (80 KB). The slot ends at
     /// [`IRAM_END`].
-    pub const CODE_SLOT_SIZE: u32 = 0xE000;
+    pub const CODE_SLOT_SIZE: u32 = 0x1_4000;
     /// Executable RAM left below the code slot for the console (and the
-    /// radio): 73,728 bytes.
+    /// radio): 49,152 bytes.
     pub const CONSOLE_CODE_RAM: u32 = CODE_SLOT_ADDR - IRAM_ADDR;
 
     /// Start of the data slot: ordinary RAM (the top of SRAM1), readable
@@ -99,7 +102,7 @@ pub mod layout {
     /// really use is less, because its data shares the room: see [`fits`].
     pub const CODE_SPILL_MAX: u32 = DATA_SLOT_SIZE;
     /// The most code a game file may have: the code slot and the whole
-    /// spill (106,496 bytes).
+    /// spill (131,072 bytes).
     pub const CODE_MAX: u32 = CODE_SLOT_SIZE + CODE_SPILL_MAX;
 
     /// The data-bus address of the SRAM1 word at instruction-bus address
@@ -156,8 +159,8 @@ pub mod layout {
     /// Writes the slot numbers as linker-script symbols, one per line:
     ///
     /// ```text
-    /// GAME_CODE_ORIGIN = 0x40092000;
-    /// GAME_CODE_LENGTH = 0xe000;
+    /// GAME_CODE_ORIGIN = 0x4008c000;
+    /// GAME_CODE_LENGTH = 0x14000;
     /// GAME_DATA_ORIGIN = 0x3fff4000;
     /// GAME_DATA_LENGTH = 0xc000;
     /// GAME_SPILL_ORIGIN = 0x400a0000;
@@ -823,8 +826,8 @@ mod tests {
         layout::write_linker_symbols(&mut text).unwrap();
         assert_eq!(
             text,
-            "GAME_CODE_ORIGIN = 0x40092000;\n\
-             GAME_CODE_LENGTH = 0xe000;\n\
+            "GAME_CODE_ORIGIN = 0x4008c000;\n\
+             GAME_CODE_LENGTH = 0x14000;\n\
              GAME_DATA_ORIGIN = 0x3fff4000;\n\
              GAME_DATA_LENGTH = 0xc000;\n\
              GAME_SPILL_ORIGIN = 0x400a0000;\n\
@@ -833,13 +836,13 @@ mod tests {
              GAME_SPILL_LAST_DATA_WORD = 0x3fff4000;\n"
         );
         // The code slot is the top of the executable RAM, and leaves room
-        // below it for the console and the radio (69,756 bytes measured
-        // with the radio, 2026-11-17).
+        // below it for the console and the radio (32,176 bytes measured
+        // with the radio, its controller's code in flash, 2026-11-28).
         assert_eq!(
             layout::CODE_SLOT_ADDR + layout::CODE_SLOT_SIZE,
             layout::IRAM_END
         );
-        assert_eq!(layout::CONSOLE_CODE_RAM, 73_728);
+        assert_eq!(layout::CONSOLE_CODE_RAM, 49_152);
     }
 
     #[test]
@@ -856,7 +859,7 @@ mod tests {
         extern crate std;
         use layout::*;
         assert_eq!(CODE_SPILL_ADDR, 0x400A_0000);
-        assert_eq!(CODE_MAX, 106_496);
+        assert_eq!(CODE_MAX, 131_072);
         assert_eq!(sram1_iram_to_dram(0x400A_0000), 0x3FFF_FFFC);
         assert_eq!(sram1_iram_to_dram(0x400A_BFFC), 0x3FFF_4000);
         // The whole of SRAM1: its last instruction word is the first word
@@ -924,7 +927,7 @@ mod tests {
             entry: CODE_SLOT_ADDR,
             crc32: 0,
         };
-        assert_eq!(good.code_size, 57_348);
+        assert_eq!(good.code_size, 81_924);
         assert_eq!(good.validate(), Ok(()));
         // The entry may be in the spill, up to the last code word.
         for entry in [CODE_SPILL_ADDR, CODE_SPILL_ADDR + 3] {
@@ -941,7 +944,7 @@ mod tests {
         // More code than the slot and the whole spill.
         assert_eq!(
             GameHeader {
-                code_size: 106_500,
+                code_size: CODE_MAX + 4,
                 ..good
             }
             .validate(),
