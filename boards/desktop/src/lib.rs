@@ -13,10 +13,17 @@
 //! * [`settings`]: the brightness kept in the store across restarts.
 //! * [`fake_radio`]: the pairing radio's stand-in (board-api's scripted
 //!   fake, shared by path).
+//! * `audio` (feature `sound`): the sound out, WAV files.
 //! * `window` (feature `window`): the SDL3 window.
+//! * `gamepad` (feature `window`): a real gamepad's buttons, sticks,
+//!   triggers and motion, as the board's pad state.
 
+#[cfg(feature = "sound")]
+pub mod audio;
 pub mod board;
 pub mod controls;
+#[cfg(feature = "window")]
+pub mod gamepad;
 pub mod games;
 pub mod keymap;
 pub mod link;

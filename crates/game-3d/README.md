@@ -88,6 +88,20 @@ to `Pt::new`, `draw_poly` and `Renderer::draw_in` (the same as `draw`,
 in the planes given); the game then carries no code that works them
 out. CAMBER does this.
 
+**Squash and stretch.** `Renderer::draw_in_stretched`
+draws like `draw_in` with the model stretched along its own right, up
+and forward by `d[0] / 256`, `d[1] / 256` and `d[2] / 256` (256 is its
+own shape; each factor above 0, best below about 512). The faces'
+directions for `Cull::Normal` are turned by the inverse stretch, so the
+right back faces are dropped; the light stays that of the unstretched
+model, so its steps do not flicker while the stretch changes; the ball
+grows by the largest factor. `[256; 3]` draws exactly what `draw_in`
+draws. It is a separate copy of the renderer's object path, so a game
+that never stretches builds as before; a game that does should draw
+every object through it, or it carries both copies. `Mat3::stretched`
+(and `stretched_with` for other sums) stretches a turn's columns the
+same way. CAMBER draws its ships with it.
+
 ## How a model reaches the picture
 
 1. Objects whose ball is wholly outside the view, or farther than
@@ -184,12 +198,12 @@ have them on.
 | `src/lib.rs` | the overview (`//!` docs), the units, the re-exports |
 | `src/setup.rs` | `Setup`, `Standard`, `Lens`, `Cull`, `Depth` |
 | `src/sums.rs` | `Sums`, `Checked`, `Wrapping` |
-| `src/fixed.rs` | sine table, `sin`/`cos` and the smooth `sin_fine`/`cos_fine`, `Mat3`, `isqrt` |
+| `src/fixed.rs` | sine table, `sin`/`cos` and the smooth `sin_fine`/`cos_fine`, `Mat3` (with `stretched`), `isqrt` |
 | `src/model.rs` | `Model`, `Face`, `orient`, `normals`, `radius_of` |
 | `src/view.rs` | `View` (lens, perspective), `Camera`, the clip planes |
 | `src/clip.rs` | cutting a polygon at the planes |
 | `src/fill.rs` | `Rect`, the triangle filler (also one that counts rows, `Filled`) and its slow reference |
-| `src/render.rs` | `Renderer` (`draw`, `draw_in`), `Object`, `Stats` |
+| `src/render.rs` | `Renderer` (`draw`, `draw_in`, `draw_in_stretched`), `Object`, `Stats` |
 | `src/count.rs` | `Count`: what a game counts while drawing |
 | `src/mesh.rs` | `Pt`, `draw_poly`: shared corners |
 | `src/shade.rs` | `Shade`, `Lit`/`Shading`, `Steps`, `Flat` |
@@ -211,7 +225,7 @@ cargo test --offline --locked
 |---|---|
 | `tests/fill.rs` | the fast filler paints exactly the slow reference's pixels (checked and wrapping sums), odd triangles, the clip rectangle, shared edges with no gap and no double pixel, the counting filler paints the same and counts the rows |
 | `tests/clip.rs` | cutting at the near plane and every side; seam-proof cuts meet from both sides; a 16-corner polygon is cut whole |
-| `tests/render.rs` | nothing mirrored, back faces, objects half off the view, wrapping = checked pictures, every lens, both back-face rules, both sort depths, the near plane, the far distance, short lists, material swaps, the same pictures without the whole-ball shortcut, objects without sizes, a game's own counter counts what `Stats` counts, `draw_in` with planes made while compiling draws what `draw` draws |
+| `tests/render.rs` | nothing mirrored, back faces, objects half off the view, wrapping = checked pictures, every lens, both back-face rules, both sort depths, the near plane, the far distance, short lists, material swaps, the same pictures without the whole-ball shortcut, objects without sizes, a game's own counter counts what `Stats` counts, `draw_in` with planes made while compiling draws what `draw` draws; a stretch scales a turn's columns, a stretched cube is drawn stretched (both back-face rules), `[256; 3]` draws what `draw_in` draws, a stretched model drops the right back faces, a stretched object out of its resting ball is still drawn |
 | `tests/mesh.rs` | a floor of shared corners (CAMBER's way) has no cracks and no overlaps, a polygon wholly outside one plane is not drawn |
 | `tests/maths.rs` | sine, turnings, the square root, checked and wrapping sums, `orient`, the shading rules, the smooth sine meets the table and goes straight between, smooth turnings, columns |
 
@@ -223,5 +237,5 @@ The games' own pictures are checked by their golden tests
 | Game | Uses |
 |---|---|
 | KESTREL | `Standard`, `Renderer<Standard, 48, 112>`, `Shading` |
-| CAMBER | its own `Camber` setup (`Checked`, `NEAR = M8 / 4`, `Lens::Fast`, `Cull::Normal`, `Depth::Farthest`, `SEAM_PROOF`, no `SCALE`, no `INSIDE_SHORTCUT`), `Pt` and `draw_poly::<Camber, 16>` for the track with planes made while compiling, `Renderer<Camber, 28, 44, 16, its own Stats>` with `draw_in` and `Steps` for the ships, `sin_fine`, `cos_fine`, `rotation_fine`, `isqrt`, `orient_by_middle` |
+| CAMBER | its own `Camber` setup (`Checked`, `NEAR = M8 / 4`, `Lens::Fast`, `Cull::Normal`, `Depth::Farthest`, `SEAM_PROOF`, no `SCALE`, no `INSIDE_SHORTCUT`), `Pt` and `draw_poly::<Camber, 16>` for the track with planes made while compiling, `Renderer<Camber, 28, 44, 16, its own Stats>` with `draw_in_stretched` (squash and stretch) and `Steps` for the ships, `Mat3::stretched`, `sin_fine`, `cos_fine`, `rotation_fine`, `isqrt`, `orient_by_middle` |
 | MERCATOR | not yet (own copy). Would need: `Wrapping` sums; still missing here: lines (laser bolts), its free-flight helpers, a 128-triangle sort |

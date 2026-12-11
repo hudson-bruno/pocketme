@@ -13,7 +13,7 @@
 # 80: hold the thrust (ZR) from the count on and race the first lap
 80 press zr
 # 240: on the green strip, the home button pauses the game; the console's
-#      pause menu (RESUME, brightness, BACK TO HOME) stands over the still
+#      pause menu (RESUME, brightness, volume, BACK TO HOME) stands over the still
 #      race
 240 press home
 241 release home

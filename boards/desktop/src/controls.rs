@@ -21,6 +21,13 @@
 //! line) switches it off, as a pad in a mode without motion. Holding `V`
 //! and moving the mouse tilts the pad (or a `tilt X Y` line); the gyro
 //! shows how fast the mouse moves (or a `spin X Y Z` line).
+//!
+//! In the window (feature `window`), a real gamepad can drive a player's
+//! pad beside the keys (`PadControls::real`, filled from SDL by
+//! `window.rs`, mapped in `gamepad.rs`): the buttons of both count, a
+//! real stick out of its dead zone wins over the stick keys, and a real
+//! pad's motion sensor wins over the stand-in. Scripts and runs with no
+//! window never have one.
 
 use board_api::input::TRIGGER_MAX;
 use board_api::{Motion, PadState, Stick, TouchPoint, btn, key};
@@ -63,6 +70,9 @@ pub struct PadControls {
     stick_keys: u8,
     /// Presses not yet handed to the board.
     latched_buttons: u32,
+    /// A real gamepad on this player, as SDL last said (window only).
+    #[cfg(feature = "window")]
+    pub real: Option<crate::gamepad::RealPad>,
 }
 
 impl PadControls {
@@ -79,6 +89,8 @@ impl PadControls {
             spin_from_mouse: false,
             stick_keys: 0,
             latched_buttons: 0,
+            #[cfg(feature = "window")]
+            real: None,
         }
     }
 
@@ -86,6 +98,11 @@ impl PadControls {
     pub fn motion(&self) -> Option<Motion> {
         if !self.motion_on {
             return None;
+        }
+        // A real pad's own sensor wins over the stand-in.
+        #[cfg(feature = "window")]
+        if let Some(m) = self.real.as_ref().and_then(|r| r.motion()) {
+            return Some(m);
         }
         let (x, y) = (i32::from(self.tilt.0), i32::from(self.tilt.1));
         let g = i32::from(ONE_G);
@@ -136,13 +153,23 @@ impl PadControls {
         }
     }
 
+    /// The pad as the board should see it: the keys' pad, with a real
+    /// pad's input added (window only).
+    pub fn state(&self) -> PadState {
+        #[cfg(feature = "window")]
+        if let Some(r) = &self.real {
+            return crate::gamepad::combine(&self.pad, &r.state());
+        }
+        self.pad
+    }
+
     /// Puts this pad into the board's pad `n`.
     fn apply(&mut self, board: &mut DesktopBoard, n: usize) {
         let motion = self.motion();
         let slot = board.pad.slot(n);
         if self.pad.connected {
             *slot.pressed |= self.latched_buttons;
-            *slot.state = self.pad;
+            *slot.state = self.state();
             *slot.motion = motion;
         } else {
             // A pad that is not there says nothing.
@@ -290,11 +317,19 @@ impl Controls {
             .each_ref()
             .map(|p| (p.pad.connected, p.motion_on));
         let latched = self.players.each_ref().map(|p| p.latched_buttons);
+        // A real pad still says what it holds: it does not belong to the
+        // window that lost the keyboard.
+        #[cfg(feature = "window")]
+        let real = self.players.each_ref().map(|p| p.real);
         let (lk, lt) = (self.latched_keys, self.latched_touch);
         *self = Controls::new();
         for (n, p) in self.players.iter_mut().enumerate() {
             (p.pad.connected, p.motion_on) = plugged[n];
             p.latched_buttons = latched[n];
+            #[cfg(feature = "window")]
+            {
+                p.real = real[n];
+            }
         }
         self.touch = touch;
         (self.latched_keys, self.latched_touch) = (lk, lt);
@@ -402,6 +437,53 @@ impl Controls {
     pub fn set_connected_by(&mut self, n: usize, on: bool) {
         self.players[n].pad.connected = on;
         self.changed = true;
+    }
+
+    /// A real gamepad comes to player `n` (window only): the player's pad
+    /// is plugged in. `motion`: it sends motion (its sensor could be
+    /// switched on), so the player's motion goes on too.
+    #[cfg(feature = "window")]
+    pub fn plug_real(&mut self, n: usize, motion: bool) {
+        let p = &mut self.players[n];
+        p.real = Some(crate::gamepad::RealPad::default());
+        p.pad.connected = true;
+        p.motion_on |= motion;
+        self.changed = true;
+    }
+
+    /// Player `n`'s real gamepad left (window only). Player 1 stays
+    /// plugged in (the keyboard is still there); players 2 to 4 are
+    /// pulled out, as a pad that leaves the CYD, motion off as at the
+    /// start (the number pad plugs player 2 in again at its next key).
+    #[cfg(feature = "window")]
+    pub fn unplug_real(&mut self, n: usize) {
+        let p = &mut self.players[n];
+        p.real = None;
+        if n > 0 {
+            p.pad.connected = false;
+            p.motion_on = false;
+        }
+        self.changed = true;
+    }
+
+    /// Changes what player `n`'s real gamepad is doing (window only). A
+    /// button (or a trigger's bit) that goes down is noted as a press, as
+    /// a key's is, so a press shorter than a step still counts. Only a
+    /// change the CYD would wake for counts as one here (motion and
+    /// stick wobble do not; `gamepad::changed`).
+    #[cfg(feature = "window")]
+    pub fn update_real(&mut self, n: usize, f: impl FnOnce(&mut crate::gamepad::RealPad)) {
+        let p = &mut self.players[n];
+        let Some(r) = &mut p.real else {
+            return;
+        };
+        let before = r.state().buttons;
+        f(r);
+        let after = r.state().buttons;
+        p.latched_buttons |= after & !before;
+        if r.take_change() {
+            self.changed = true;
+        }
     }
 
     /// The finger touches (or moves to) a panel pixel.

@@ -56,7 +56,7 @@
     "frames": 390,
     "stills": [],
     "clips": [
-      {"from": 214, "to": 372, "every": 2, "name": "console-pause-menu", "caption": "The home button pauses a CAMBER race: the pause menu (RESUME, brightness, BACK TO HOME) stands over the still race and the lap clock stops; the brightness goes one step down and back up, and RESUME lets the race go on."}
+      {"from": 214, "to": 372, "every": 2, "name": "console-pause-menu", "caption": "The home button pauses a CAMBER race: the pause menu (RESUME, brightness, volume, BACK TO HOME) stands over the still race and the lap clock stops; the brightness goes one step down and back up, and RESUME lets the race go on."}
     ]
   },
   {

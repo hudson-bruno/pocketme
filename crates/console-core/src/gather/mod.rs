@@ -124,9 +124,9 @@ const STAR_FLY: i32 = 420;
 const STAR_FADE_MS: i32 = 230;
 /// The gold gleam crosses the solid name once.
 const GLEAM_AT: i32 = 1880;
-/// The moment for a start-up chime, when one is built (no sound is made
-/// today): the gold gleam starts across the solid name, in ms of the
-/// animation's time (SHORT joins the cut later, so it comes
+/// The moment of the start-up chime (feature `sound`, see
+/// `Boot::take_chime`): the gold gleam starts across the solid name, in
+/// ms of the animation's time (SHORT joins the cut later, so it comes
 /// [`SHORT_LEAD_MS`] after a SHORT boot starts; OFF has none).
 pub const CHIME_MS: u32 = GLEAM_AT as u32;
 /// SHORT joins the cut this long before the gleam: the solid name stands

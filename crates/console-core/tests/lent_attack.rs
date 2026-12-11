@@ -153,8 +153,7 @@ fn quit_game(sim: &mut Sim) {
     assert_eq!(sim.console.page(), Page::Game);
     sim.tap_button(HOME);
     assert!(sim.console.game().paused());
-    sim.tap_button(common::DOWN);
-    sim.tap_button(common::DOWN);
+    sim.down_to_quit();
     // A short press (down and up between two steps), so no button is
     // left held for the steps after.
     sim.input(Ev::Quick(SOUTH));

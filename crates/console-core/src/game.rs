@@ -19,6 +19,7 @@
 //! |---------------------------------------------|-------|
 //! | picture under the notifications (160 x 16)  | 2,560 |
 //! | picture under the pause menu (80 x 36)      | 2,880 |
+//! | (with `sound`, 80 x 48, VOLUME in the menu) | 3,840 |
 //! | last input handed to the game (4 players)   |   176 |
 //! | the game's table, times, settings, the rest |   128 |
 //! | **`Run`** (PC; 5,736 on the ESP32)          | 5,744 |
@@ -38,6 +39,35 @@ use crate::gfx::{self, Text};
 use crate::input::{Input, act};
 use crate::pause::{self, Choice};
 use crate::theme::{MENU_H, MENU_W, MENU_X, MENU_Y, NOTE_H, NOTE_Y};
+
+/// What a call lends the game for sound, and what it said back (feature
+/// `sound`, [`crate::sound`]). [`Lend::NONE`] offers no sound.
+pub struct Lend<'a> {
+    pub cmds: Option<&'a mut [game_api::sound::SoundCmd]>,
+    pub bank: Option<&'a mut [u8]>,
+    /// The bank the console holds, its flags and where its song is.
+    pub bank_len: u16,
+    pub flags: u32,
+    pub music_pos: u32,
+    /// After `update`: whether it was called, the commands it wrote, and
+    /// the bank it asked to have taken (`None`: none asked).
+    pub called: bool,
+    pub said: u16,
+    pub new_bank: Option<u16>,
+}
+
+impl Lend<'_> {
+    pub const NONE: Lend<'static> = Lend {
+        cmds: None,
+        bank: None,
+        bank_len: 0,
+        flags: 0,
+        music_pos: 0,
+        called: false,
+        said: 0,
+        new_bank: None,
+    };
+}
 
 /// Bytes of log text a game may write in one call.
 pub const LOG_CAP: usize = 256;
@@ -330,9 +360,9 @@ impl Run {
     /// One frame while a game runs. `input` is the console's own input
     /// (for Home and the pause menu); `raw` the pad as the game would see
     /// it. `boot_noted`: the board noted a press of its BOOT button since
-    /// the last frame (it may be up again). `bright` is the brightness
-    /// step, which the pause menu may change. Returns how the game ended,
-    /// if it did.
+    /// the last frame (it may be up again). `lv` holds the brightness
+    /// step and the volume, which the pause menu may change. Returns how
+    /// the game ended, if it did.
     #[allow(clippy::too_many_arguments)]
     pub fn step<L: LogOut>(
         &mut self,
@@ -341,9 +371,10 @@ impl Run {
         boot_held: bool,
         boot_noted: bool,
         raw: &Raw,
-        bright: &mut u8,
+        lv: &mut pause::Levels,
         video: &mut Video,
         log: &mut L,
+        snd: &mut Lend,
     ) -> Option<Ended> {
         let boot_pressed = (boot_held && !self.boot_was) || boot_noted;
         self.boot_was = boot_held;
@@ -351,7 +382,7 @@ impl Run {
         // to the menu, not to the game.
         let mut raw = *raw;
         if let Some(at) = self.paused_at {
-            match pause::update(pause::Kind::Game, &mut self.sel, bright, input) {
+            match pause::update_levels(pause::Kind::Game, &mut self.sel, lv, input) {
                 Choice::Stay => return None,
                 // Not in the menu over a game.
                 #[cfg(feature = "settings")]
@@ -405,7 +436,7 @@ impl Run {
             return None;
         }
         self.sent = gi;
-        let st = self.call_update(now_game, video, log);
+        let st = self.call_update(now_game, video, log, snd);
         match st {
             status::RUN => None,
             status::DONE => {
@@ -494,6 +525,7 @@ impl Run {
         video: &'a mut Video,
         input: &'a GameInput,
         log: &'a mut [u8; LOG_CAP],
+        snd: &'a mut Lend,
     ) -> Option<LiveFrame<'a>> {
         let (pixels, palette) = video.game_buffers();
         let numbers = GameFrame {
@@ -515,22 +547,37 @@ impl Run {
             answer: self.answer,
             ..GameFrame::new()
         };
-        LiveFrame::new(numbers, pixels, palette, input, log)
+        let live = LiveFrame::new(numbers, pixels, palette, input, log)?;
+        Some(match (snd.cmds.as_deref_mut(), snd.bank.as_deref_mut()) {
+            (Some(c), Some(b)) => live.with_sound(c, b, snd.bank_len, snd.flags, snd.music_pos),
+            _ => live,
+        })
     }
 
-    fn call_update<L: LogOut>(&mut self, now_game: u64, video: &mut Video, log: &mut L) -> u32 {
+    fn call_update<L: LogOut>(
+        &mut self,
+        now_game: u64,
+        video: &mut Video,
+        log: &mut L,
+        snd: &mut Lend,
+    ) -> u32 {
         let Some(cb) = self.cb else {
             return status::ABORTED;
         };
         let input = self.sent;
         let mut text = [0u8; LOG_CAP];
-        let Some(mut live) = self.frame(now_game, video, &input, &mut text) else {
+        let Some(mut live) = self.frame(now_game, video, &input, &mut text, snd) else {
             return status::ABORTED;
         };
         let st = cb.update.call(&mut live);
         // Only the numbers the game wrote back are kept. The frame's
         // borrow of the buffers ends here, after its last use.
         let f = *live.get();
+        if f.sound_cap > 0 {
+            snd.called = true;
+            snd.said = f.sound_len.min(f.sound_cap);
+            snd.new_bank = (f.requests & request::SOUND_BANK != 0).then_some(f.bank_len);
+        }
         self.events = 0;
         self.frames = self.frames.wrapping_add(1);
         self.last_call_us = now_game;
@@ -549,7 +596,9 @@ impl Run {
         let input = self.sent;
         let mut text = [0u8; LOG_CAP];
         let now_game = self.last_call_us;
-        let Some(mut live) = self.frame(now_game, video, &input, &mut text) else {
+        // The game is ending: no sound is lent, nothing it says is played.
+        let mut none = Lend::NONE;
+        let Some(mut live) = self.frame(now_game, video, &input, &mut text, &mut none) else {
             return;
         };
         cb.exit.call(&mut live, reason);
@@ -600,13 +649,13 @@ impl Run {
 
     /// Draws the pause menu (when it shows) over the game's picture,
     /// after keeping what is under it and under the notification band.
-    /// Call [`Run::put_back`] once the picture was sent. `bright` is the
-    /// brightness step the menu shows.
-    pub fn cover(&mut self, f: &mut Frame, notices: bool, bright: u8) {
+    /// Call [`Run::put_back`] once the picture was sent. `lv` holds the
+    /// brightness step and the volume the menu shows.
+    pub fn cover(&mut self, f: &mut Frame, notices: bool, lv: &pause::Levels) {
         let menu = self.paused();
         self.under.keep(f, notices, menu);
         if menu {
-            pause::draw(f, pause::Kind::Game, self.sel, bright);
+            pause::draw(f, pause::Kind::Game, self.sel, lv);
         }
     }
 

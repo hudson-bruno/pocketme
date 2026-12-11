@@ -117,13 +117,17 @@ pub const NAME: &str = "POCKETME";
 pub const NOTE_H: u16 = 13;
 pub const NOTE_Y: i16 = 3;
 
-/// The console menu over a game (RESUME, BRIGHTNESS, BACK TO HOME): a
-/// box in the middle of the picture. The game's picture under it is
-/// kept and put back (see `game`), so its size costs memory: 80 x 36 =
-/// 2,880 bytes. The menu on the home screen uses the same width, and a
-/// height that fits its items (see `pause`).
+/// The console menu over a game (RESUME, BRIGHTNESS, BACK TO HOME; with
+/// feature `sound` also VOLUME under BRIGHTNESS): a box in the middle of
+/// the picture. The game's picture under it is kept and put back (see
+/// `game`), so its size costs memory: 80 x 36 = 2,880 bytes (80 x 48 =
+/// 3,840 with `sound`). The menu on the home screen uses the same
+/// width, and a height that fits its items (see `pause`).
 pub const MENU_W: u16 = 80;
+#[cfg(not(feature = "sound"))]
 pub const MENU_H: u16 = 36;
+#[cfg(feature = "sound")]
+pub const MENU_H: u16 = 36 + MENU_BRIGHT_H;
 pub const MENU_X: i16 = (160 - MENU_W as i16) / 2;
 pub const MENU_Y: i16 = (120 - MENU_H as i16) / 2;
 /// The space between the box's edge and its first and last item.
@@ -133,7 +137,7 @@ pub const MENU_PAD: u16 = 3;
 pub const MENU_ITEM_Y: i16 = MENU_Y + MENU_PAD as i16;
 pub const MENU_ITEM_H: u16 = 9;
 /// ...and the BRIGHTNESS item this tall (a sun and five bars; a bigger
-/// target for a finger).
+/// target for a finger). The VOLUME item (feature `sound`) is as tall.
 pub const MENU_BRIGHT_H: u16 = 12;
 
 /// The menu button on the home screen: a small gear at the right end of
@@ -161,6 +165,16 @@ pub const BACKLIGHT: [u8; 5] = [16, 42, 87, 156, 255];
 /// The number of steps. The brightest (`BRIGHT_STEPS - 1`) is the
 /// default.
 pub const BRIGHT_STEPS: u8 = BACKLIGHT.len() as u8;
+
+// ---- Volume -------------------------------------------------------------------
+
+/// The loudest volume step: 0 is off, `VOLUME_MAX` full. The same as
+/// settings-store's `VOLUME_MAX` (kept in step by hand). The menus show
+/// it (feature `sound`) as five bars, one per step above off.
+pub const VOLUME_MAX: u8 = 5;
+/// The volume of a new console (and of a board that saved none): one
+/// step under full. The same as settings-store's `VOLUME_DEFAULT`.
+pub const VOLUME_DEFAULT: u8 = 4;
 
 // ---- Timings (microseconds) -----------------------------------------------
 

@@ -19,6 +19,8 @@ game-3d = { path = "../../crates/game-3d" }
 console-video = { path = "../../crates/console-video" }
 # Tests only: the kit's stand-in console (tests/golden.rs).
 game-kit = { path = "../../crates/game-kit", features = ["testing"] }
+# Tests and the sample renders only: the console's synthesiser.
+console-sound = { path = "../../crates/console-sound" }
 
 # Measuring only, OFF by default: `rec` records every race's controls and
 # sends them as log lines (src/rec.rs). Never in a build handed over for

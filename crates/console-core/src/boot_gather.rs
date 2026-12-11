@@ -96,6 +96,8 @@ impl Anim {
 pub struct Boot {
     start_us: Option<u64>,
     anim: Anim,
+    /// The chime was given (see [`Boot::take_chime`]).
+    chimed: bool,
 }
 
 impl Boot {
@@ -103,6 +105,7 @@ impl Boot {
         Boot {
             start_us: None,
             anim: Anim::Full,
+            chimed: false,
         }
     }
 
@@ -132,6 +135,18 @@ impl Boot {
     pub fn update(&mut self, now_us: u64, input: &Input) -> bool {
         self.start_us.get_or_insert(now_us);
         input.any() || self.anim == Anim::Off || self.anim_ms(now_us) >= gather::END_MS
+    }
+
+    /// True once, when the start-up chime is due (feature `sound` plays
+    /// it): when the gold gleam starts across the name
+    /// ([`gather::CHIME_MS`]), or when the boot ends before that
+    /// (`ended`: skipped). Never with OFF.
+    pub fn take_chime(&mut self, now_us: u64, ended: bool) -> bool {
+        if self.chimed || self.anim == Anim::Off || self.start_us.is_none() {
+            return false;
+        }
+        self.chimed = ended || self.anim_ms(now_us) >= gather::CHIME_MS;
+        self.chimed
     }
 
     /// True while something still moves; after that the last picture

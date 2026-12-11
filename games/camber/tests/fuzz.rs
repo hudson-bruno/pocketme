@@ -60,6 +60,7 @@ struct Seen {
 
 fn run(track: u8, fast: bool, minutes: u64, seed: u64) -> Seen {
     let mut rng = Rng(seed | 1);
+    let mut dived = Dived::default();
     let mut d = Driver::new();
     d.call_us = if fast { CALL_60 } else { CALL_30 };
     let calls = minutes * 60 * 1_000_000 / u64::from(d.call_us);
@@ -210,7 +211,7 @@ fn run(track: u8, fast: bool, minutes: u64, seed: u64) -> Seen {
         let len = tr.len();
         for i in 0..usize::from(r.n) {
             let sh = &r.ships[i];
-            carve_in_range(sh, i, r.class);
+            carve_in_range(sh, i, r.class, dived.note(i, sh));
             assert!((0..len).contains(&sh.s), "ship {i} s {}", sh.s);
             assert!((0..=SHIELD_MAX).contains(&sh.shield));
             assert!(sh.lap <= LAPS + 1);
@@ -276,12 +277,38 @@ fn run(track: u8, fast: bool, minutes: u64, seed: u64) -> Seen {
     seen
 }
 
+/// Which ships' slings hold a dive's pay ([`Dived::note`]): a dive pays
+/// by its fall, not by the class's carve step, so a rival's may be of a
+/// higher step than its carve lets go at.
+#[derive(Default)]
+struct Dived {
+    /// Per ship: a dive paid into the sling running now, and the charge
+    /// and sling of the tick before.
+    paid: [bool; SHIPS],
+    last: [(i32, u16); SHIPS],
+}
+
+impl Dived {
+    /// Notes ship `i`'s tick; true while its sling holds a dive's pay.
+    fn note(&mut self, i: usize, sh: &Ship) -> bool {
+        let (charge, sling) = self.last[i];
+        if charge > 0 && sh.charge == 0 && sh.sling > sling {
+            self.paid[i] = true;
+        }
+        if sh.sling == 0 {
+            self.paid[i] = false;
+        }
+        self.last[i] = (sh.charge, sh.sling);
+        self.paid[i]
+    }
+}
+
 /// The carve's numbers: a way or none, heat only while carving and never
 /// above the top, a sling with its step and no longer than the reward
 /// gives that step. A
 /// rival (`i` above 0) lets go at its class's step at the latest, so its
-/// sling is never of a higher step.
-fn carve_in_range(sh: &Ship, i: usize, class: Class) {
+/// sling is never of a higher step, unless a dive paid into it (`dived`).
+fn carve_in_range(sh: &Ship, i: usize, class: Class, dived: bool) {
     assert!((-1..=1).contains(&sh.carve), "ship {i} carve {}", sh.carve);
     if sh.carve == 0 {
         assert_eq!(sh.heat, 0, "ship {i}: heat without a carve");
@@ -317,7 +344,7 @@ fn carve_in_range(sh: &Ship, i: usize, class: Class) {
         sh.sling,
         sh.sling_step
     );
-    if i != 0 {
+    if i != 0 && !dived {
         assert!(
             sh.sling_step <= class.skill().step,
             "rival {i} in {} slung at step {}",
@@ -331,6 +358,7 @@ fn carve_in_range(sh: &Ship, i: usize, class: Class) {
 /// one seed: every ship's every number after each call.
 fn mashed(track: u8, seed: u64, calls: u32) -> Vec<[Ship; SHIPS]> {
     let mut rng = Rng(seed | 1);
+    let mut dived = Dived::default();
     let mut d = Driver::new();
     d.draw = false;
     d.set(Detail::Low, ViewKind::Chase, true);
@@ -364,7 +392,7 @@ fn mashed(track: u8, seed: u64, calls: u32) -> Vec<[Ship; SHIPS]> {
         d.held = held;
         d.call(k);
         for (i, sh) in d.app.race.ships.iter().enumerate() {
-            carve_in_range(sh, i, d.app.race.class);
+            carve_in_range(sh, i, d.app.race.class, dived.note(i, sh));
         }
         out.push(d.app.race.ships);
     }
@@ -436,6 +464,7 @@ fn piloted(track: u8, class: Class, mode: Mode, seed: u64) -> (Vec<Ship>, [u32; 
     let mut out = Vec::new();
     let mut slings = [0u32; 3];
     let mut rival_slings = [0u32; 3];
+    let mut dived = Dived::default();
     let (mut carve, mut left) = (Carve::Off, 0u32);
     let (mut stick, mut stick_left) = (None::<i32>, 0u32);
     let mut after = 0;
@@ -486,15 +515,25 @@ fn piloted(track: u8, class: Class, mode: Mode, seed: u64) -> (Vec<Ship>, [u32; 
             slings[usize::from(sh.sling_step - 1)] += 1;
         }
         for (i, sh) in r.ships.iter().enumerate() {
-            carve_in_range(sh, i, r.class);
+            carve_in_range(sh, i, r.class, dived.note(i, sh));
             assert!(sh.s >= 0 && sh.s < r.tr().len(), "ship {i} s {}", sh.s);
             // A let-go: the reward's ticks for its step added to what was
             // left, up to CHAIN_TICKS (counted down once in the tick of
             // the let-go); a rival's is counted. A hard wall hit in the
             // same tick takes a level (and maybe the step) back, so its
             // step is not the let-go's: only the length is checked there.
+            // A dive's pay adds ticks for its charge on top (at least
+            // the step's own; tests/dive.rs checks how many).
             let walled = sh.shield < before[i].shield;
-            if sh.sling_step != 0 && sh.sling > before[i].sling && walled {
+            let dove = before[i].charge > 0 && sh.charge == 0;
+            if sh.sling_step != 0 && sh.sling > before[i].sling && dove {
+                let k = usize::from(sh.sling_step - 1);
+                assert!(
+                    sh.sling >= (before[i].sling + REWARD.ticks[k]).min(CHAIN_TICKS) - 1
+                        && sh.sling < CHAIN_TICKS,
+                    "ship {i} step {k}"
+                );
+            } else if sh.sling_step != 0 && sh.sling > before[i].sling && walled {
                 assert!(sh.sling < CHAIN_TICKS, "ship {i}");
             } else if sh.sling_step != 0 && sh.sling > before[i].sling {
                 let k = usize::from(sh.sling_step - 1);

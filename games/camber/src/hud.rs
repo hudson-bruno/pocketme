@@ -9,14 +9,14 @@ use crate::app::{
 };
 use crate::art::{
     ACCENT, BOOST_UI, ENTRANTS, GOLD, INK, PANEL, PANEL_LIGHT, SEL, SHIELD, SHIELD_LOW, SPARK,
-    TEXT, TEXT_DIM, body, chain_colour,
+    TEXT, TEXT_DIM, VIOLET, body, chain_colour,
 };
 use crate::fixed::{cos, hash, sin};
 use crate::race::{
-    BOOST_TICKS, CHAIN_MAX, HEAT_1, HEAT_2, HEAT_3, LAPS, Mode, Phase, Race, SHIELD_MAX, Ship,
-    heat_step,
+    BOOST_TICKS, CHAIN_MAX, DIVE_GOOD, DIVE_PAY, DIVE_PERFECT, HEAT_1, HEAT_2, HEAT_3, HOVER, LAPS,
+    Mode, Phase, Race, SHIELD_MAX, Ship, heat_step,
 };
-use crate::scene::{SpeedFx, ViewKind};
+use crate::scene::{SpeedFx, ViewKind, cue_colour};
 use crate::track::{FM, TRACKS};
 
 // ---- Text without a heap ---------------------------------------------------------
@@ -208,7 +208,7 @@ fn title(app: &App, f: &mut Frame) {
         ("OPTIONS", None),
         ("LEAVE", None),
     ];
-    let opts: [(&str, Option<&str>); 8] = [
+    let opts: [(&str, Option<&str>); 9] = [
         ("DETAIL", Some(o.detail.name())),
         ("RATE", Some(if o.fast { "60 FPS" } else { "30 FPS" })),
         ("VIEW", Some(o.view.name())),
@@ -216,6 +216,7 @@ fn title(app: &App, f: &mut Frame) {
         ("BACKDROP", Some(o.backdrop.name())),
         ("SPEED FX", Some(o.fx.name())),
         ("MAP", Some(if o.map { "ON" } else { "OFF" })),
+        ("AUDIO", Some(o.audio.name())),
         ("BACK", None),
     ];
     let lines: &[(&str, Option<&str>)] = if options { &opts } else { &main };
@@ -596,6 +597,7 @@ fn hud(app: &App, f: &mut Frame) {
     inked_right(f, W as i16 - 22, y, s.as_str(), c, 2);
     inked_right(f, W as i16 - 3, y + 5, "KMH", TEXT_DIM, 1);
     carve_marks(f, sh, race.tick, app.opts.view == ViewKind::Nose, fx);
+    dive_gauge(f, app);
     if app.opts.map {
         map(f, race);
     }
@@ -608,13 +610,21 @@ fn hud(app: &App, f: &mut Frame) {
         } else {
             s.num(n, 1);
         }
+        // SPEED FX: each number (and the GO) pops in larger and settles
+        // in four ticks, round the same middle (font 5 pixels high).
+        let t = app.body.count_t;
+        let k: u8 = match (fx, t) {
+            (SpeedFx::Full, 0..=1) => 6,
+            (SpeedFx::Full, 2..=3) | (SpeedFx::Light, 0..=1) => 5,
+            _ => 4,
+        };
         inked_centre(
             f,
             80,
-            36,
+            46 - 5 * i16::from(k) / 2,
             s.as_str(),
             if n == 0 { BOOST_UI } else { TEXT },
-            4,
+            k,
         );
     } else if race.phase == Phase::Done && race.after < RESULTS_AFTER {
         let place = race.place(0);
@@ -645,11 +655,114 @@ fn hud(app: &App, f: &mut Frame) {
                 s.push("BOOST");
                 BOOST_UI
             }
+            Note::Out if app.note_t < 60 => {
+                s.push("OUT");
+                SHIELD_LOW
+            }
+            Note::Dive(grade, step, metres) if app.note_t < 60 => {
+                let (t, bonus, c) = match grade {
+                    DIVE_PERFECT => ("PERFECT DIVE", "  +50%", GOLD),
+                    DIVE_GOOD => ("GOOD DIVE", "  +25%", SEL),
+                    _ => ("DIVE", "", VIOLET),
+                };
+                s.push(t);
+                // The charge under it, and the bonus.
+                let mut a = Line::new();
+                a.num(u32::from(metres), 1).push(" M").push(bonus);
+                inked_centre(
+                    f,
+                    80,
+                    38,
+                    a.as_str(),
+                    if step >= 3 { GOLD } else { TEXT },
+                    1,
+                );
+                c
+            }
             _ => TEXT,
         };
         if !s.as_str().is_empty() {
             inked_centre(f, 80, 30, s.as_str(), c, 1);
         }
+    }
+}
+
+/// The dive gauge, right of the ship while a dive can pay: the ticks to
+/// the ground if the dive is let go now, falling to the bottom, past
+/// a cyan GOOD band onto a gold PERFECT one; the flight's height above
+/// it, the charge right of its top while diving; beside the marker what
+/// to do (hold L and R, let go, no road). A charge kept on the road
+/// shows a blinking LET GO with the charge instead.
+const GAUGE_X: i16 = 112;
+const GAUGE_Y: i16 = 44;
+const GAUGE_H: i16 = 48;
+/// Ticks the gauge's top stands for.
+const GAUGE_TICKS: i16 = 40;
+
+fn dive_gauge(f: &mut Frame, app: &App) {
+    let sh = &app.race.ships[0];
+    let t = app.race.tick;
+    // The charge, under the gauge's place: growing while the dive is
+    // held, kept on the road until the let-go (blinking LET GO).
+    let charge = |f: &mut Frame, x: i16, y: i16| {
+        let mut s = Line::new();
+        s.push("+").num((sh.charge / FM) as u32, 1).push(" M");
+        inked(f, x, y, s.as_str(), VIOLET, 1);
+    };
+    if sh.hold > 0 {
+        let c = if t & 4 != 0 { TEXT } else { VIOLET };
+        inked(f, GAUGE_X - 2, GAUGE_Y + GAUGE_H / 2 - 4, "LET GO", c, 1);
+        charge(f, GAUGE_X - 2, GAUGE_Y + GAUGE_H / 2 + 4);
+        return;
+    }
+    let Some(l) = app.cues.land else {
+        return;
+    };
+    if sh.dove > 0 {
+        return;
+    }
+    // While diving, right of the gauge's top (the LET GO label stays
+    // in its bottom quarter).
+    if sh.diving() {
+        charge(f, GAUGE_X + 7, GAUGE_Y);
+    }
+    let bottom = GAUGE_Y + GAUGE_H;
+    let y_of = |k: i16| bottom - k.min(GAUGE_TICKS) * GAUGE_H / GAUGE_TICKS;
+    f.rect(GAUGE_X - 1, GAUGE_Y - 1, 6, (GAUGE_H + 2) as u16, INK);
+    f.rect(GAUGE_X, GAUGE_Y, 4, GAUGE_H as u16, PANEL);
+    // The windows: a let-go `k - 1` ticks before touchdown.
+    let good = y_of(i16::from(DIVE_PAY[1]) + 1);
+    let best = y_of(i16::from(DIVE_PAY[0]) + 1);
+    f.rect(GAUGE_X, good, 4, (best - good) as u16, SEL);
+    f.rect(GAUGE_X, best, 4, (bottom - best) as u16, GOLD);
+    let hold = l.hold_pays(sh);
+    let c = cue_colour(&l, hold == Some(true), t);
+    let y = y_of(i16::from(l.k)).clamp(GAUGE_Y, bottom - 1);
+    f.rect(GAUGE_X - 3, y - 1, 10, 3, INK);
+    f.rect(GAUGE_X - 2, y, 8, 1, c);
+    // The height, over the gauge.
+    let mut s = Line::new();
+    s.num(((sh.h - HOVER).max(0) / FM) as u32, 1).push(" M");
+    inked(f, GAUGE_X - 2, GAUGE_Y - 8, s.as_str(), TEXT_DIM, 1);
+    let what = if !l.road {
+        Some(("NO ROAD", c))
+    } else if hold.is_none() {
+        // Too close to the ground for a dive to be held long enough.
+        None
+    } else if !sh.diving() {
+        (sh.dive == 0).then_some(("L+R", TEXT_DIM))
+    } else if hold == Some(false) {
+        // A young dive: only holding on can still pay.
+        Some(("HOLD", VIOLET))
+    } else {
+        match l.grade() {
+            DIVE_PERFECT => Some(("LET GO!", c)),
+            DIVE_GOOD => Some(("LET GO", c)),
+            _ => None,
+        }
+    };
+    if let Some((w, c)) = what {
+        inked(f, GAUGE_X + 7, (y - 3).clamp(GAUGE_Y, bottom - 6), w, c, 1);
     }
 }
 

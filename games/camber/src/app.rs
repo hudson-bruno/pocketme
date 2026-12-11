@@ -7,10 +7,20 @@
 use game_kit::{Frame, Touch, button};
 
 use crate::art;
+use crate::bank::{
+    S_BACK, S_BOOST, S_COUNT, S_DIVE_EARLY, S_DIVE_GOOD, S_DIVE_LATE, S_DIVE_PERFECT, S_EXPLODE,
+    S_FENCE, S_FINAL, S_FINISH, S_GO, S_LAND, S_LAP, S_MOVE, S_OK, S_RESPAWN, S_SCRAPE, S_SLING,
+    S_WALL,
+};
 use crate::hud;
 use crate::poly::Stats;
-use crate::race::{COUNT, Carve, CatchUp, Class, Ctl, Ev, Mode, Phase, Race};
-use crate::scene::{self, Cam, Detail, SpeedFx, ViewKind};
+use crate::race::{
+    COUNT, Carve, CatchUp, Class, Ctl, DIVE_GOOD, DIVE_LATE, DIVE_PERFECT, Ev, Mode, Phase, Race,
+};
+use crate::scene::{
+    self, Body, Cam, Cues, Detail, RING_TICKS, SPIN_TICKS, SpeedFx, ViewKind, WOB_FINISH,
+};
+use crate::track::FM;
 use crate::track::TRACKS;
 use crate::tv::{self, Tv};
 
@@ -36,12 +46,14 @@ pub const LINE: i16 = 9;
 pub const COL_W: i16 = 72;
 pub const ROWS_Y: i16 = 30;
 pub const ROW: i16 = 13;
-/// The OPTIONS page's rows: closer and higher, so its eight fit.
+/// The OPTIONS page's rows: closer and higher, so its nine fit.
 pub const OPT_ROWS_Y: i16 = 27;
-pub const OPT_ROW: i16 = 11;
+pub const OPT_ROW: i16 = 10;
 /// Rows on the title's two pages.
 pub const MAIN_LINES: u8 = 6;
-pub const OPT_LINES: u8 = 8;
+pub const OPT_LINES: u8 = 9;
+/// Sounds one call can queue for [`crate::sfx`] (more are dropped).
+pub const SOUNDS: usize = 8;
 pub const PAUSE_BOX: (i16, i16, u16, u16) = (24, 12, 112, 96);
 pub const PAUSE_Y: i16 = 26;
 pub const PAUSE_LINES: u8 = 9;
@@ -106,6 +118,43 @@ pub struct Opts {
     pub fx: SpeedFx,
     /// The track's map in the race (ON unless the player picks OFF).
     pub map: bool,
+    /// What is heard ([`Audio`]; ALL unless the player picks less).
+    pub audio: Audio,
+}
+
+/// What the game lets be heard (the OPTIONS page's AUDIO line).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Audio {
+    /// The effects, the engine and the music.
+    All,
+    /// The effects and the engine, no music.
+    Fx,
+    /// The music alone.
+    Music,
+    Off,
+}
+
+impl Audio {
+    pub const ALL: [Audio; 4] = [Audio::All, Audio::Fx, Audio::Music, Audio::Off];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Audio::All => "ALL",
+            Audio::Fx => "FX",
+            Audio::Music => "MUSIC",
+            Audio::Off => "OFF",
+        }
+    }
+
+    /// Whether the effects and the engine are heard.
+    pub fn fx(self) -> bool {
+        matches!(self, Audio::All | Audio::Fx)
+    }
+
+    /// Whether the music is heard.
+    pub fn music(self) -> bool {
+        matches!(self, Audio::All | Audio::Music)
+    }
 }
 
 /// Something for the log.
@@ -125,7 +174,8 @@ pub enum Log {
 pub enum Page {
     /// PLAY, TRACK, CLASS, MODE, OPTIONS, LEAVE.
     Main,
-    /// DETAIL, RATE, VIEW, CATCH-UP, BACKDROP, SPEED FX, MAP, BACK.
+    /// DETAIL, RATE, VIEW, CATCH-UP, BACKDROP, SPEED FX, MAP, AUDIO,
+    /// BACK.
     Options,
 }
 
@@ -187,6 +237,12 @@ pub enum Note {
     Lap(i16, u32),
     Final(u32),
     Boost,
+    /// Flown out over the fence.
+    Out,
+    /// A dive's charge paid: its grade ([`crate::race::DIVE_GOOD`] and
+    /// so on), the sling's step it paid and the charge in metres (before
+    /// the bonus).
+    Dive(u8, u8, u8),
 }
 
 pub struct App {
@@ -208,9 +264,30 @@ pub struct App {
     pub flash: u8,
     pub flash_c: u8,
     last_sling: u16,
+    /// The player's dive cues: the landing ahead, a paid landing's ring.
+    pub cues: Cues,
     /// The best lap of this session on each track and class (ticks).
     pub best: [[u32; 3]; 3],
     logs: [Option<Log>; 4],
+    /// This call's sounds for [`crate::sfx`]: effect and pitch (1/256
+    /// semitones), in the order they happened.
+    sounds: [(u8, i16); SOUNDS],
+    sounds_n: u8,
+    /// Races started so far (a new one restarts the music).
+    pub starts: u32,
+    /// The player's ship last tick: its ticks in the air, whether that
+    /// flight went high, its ticks fallen (for the landing and the
+    /// put-back sounds), and ticks before a scrape sounds again.
+    last_fly: u8,
+    last_high: bool,
+    last_fall: u8,
+    scrape_t: u8,
+    /// SPEED FX: the player's ship's squash, stretch and sway (stepped
+    /// with the race, never part of it), and the player's ship's climb
+    /// and slip last tick (a touchdown's weight, a wall's side).
+    pub body: Body,
+    last_vh: i32,
+    last_vl: i32,
     /// What the renderer did in the last picture.
     pub stats: Stats,
     /// Ticks run in the last call (for the tests).
@@ -232,6 +309,7 @@ impl App {
                 backdrop: Backdrop::Race,
                 fx: SpeedFx::Full,
                 map: true,
+                audio: Audio::All,
             },
             scene: Scene::Title,
             page: Page::Main,
@@ -247,8 +325,19 @@ impl App {
             flash: 0,
             flash_c: 0,
             last_sling: 0,
+            cues: Cues::new(),
             best: [[0; 3]; 3],
             logs: [None; 4],
+            sounds: [(0, 0); SOUNDS],
+            sounds_n: 0,
+            starts: 0,
+            last_fly: 0,
+            last_high: false,
+            last_fall: 0,
+            scrape_t: 0,
+            body: Body::rest(),
+            last_vh: 0,
+            last_vl: 0,
             stats: Stats {
                 verts: 0,
                 projected: 0,
@@ -271,6 +360,27 @@ impl App {
             self.logs[3] = None;
         }
         l
+    }
+
+    /// The next of this call's sounds: effect and pitch.
+    pub fn take_sound(&mut self) -> Option<(u8, i16)> {
+        let n = usize::from(self.sounds_n);
+        if n == 0 {
+            return None;
+        }
+        let s = self.sounds[0];
+        self.sounds.copy_within(1..n, 0);
+        self.sounds_n -= 1;
+        Some(s)
+    }
+
+    /// Queues effect `n` moved by `pitch` (1/256 semitones).
+    fn sound(&mut self, n: u8, pitch: i16) {
+        let k = usize::from(self.sounds_n);
+        if k < SOUNDS {
+            self.sounds[k] = (n, pitch);
+            self.sounds_n += 1;
+        }
     }
 
     fn log(&mut self, l: Log) {
@@ -299,10 +409,33 @@ impl App {
     /// One call: read the keys, run the ticks. False: leave the game.
     pub fn update(&mut self, k: &Keys) -> bool {
         self.ticks = 0;
-        match self.scene {
+        // Sounds the last call left untaken are stale.
+        self.sounds_n = 0;
+        let was = (self.scene, self.page, self.sel, self.pause, self.end_sel);
+        let (opts, starts) = (self.opts, self.starts);
+        let going = match self.scene {
             Scene::Title => self.title(k),
             Scene::Race => self.racing(k),
+        };
+        // The menus' clicks: in, back, a setting changed, a move.
+        let now = (self.scene, self.page, self.sel, self.pause, self.end_sel);
+        let back = (was.0 == Scene::Race && now.0 == Scene::Title)
+            || (was.1 == Page::Options && now.1 == Page::Main)
+            || (was.3.is_some() && now.3.is_none() && self.starts == starts);
+        if !going || back {
+            self.sound(S_BACK, 0);
+        } else if self.starts != starts
+            || was.0 != now.0
+            || was.1 != now.1
+            || was.3.is_some() != now.3.is_some()
+        {
+            self.sound(S_OK, 0);
+        } else if self.opts != opts {
+            self.sound(S_OK, 3 * 256);
+        } else if was != now {
+            self.sound(S_MOVE, 0);
         }
+        going
     }
 
     fn title(&mut self, k: &Keys) -> bool {
@@ -366,7 +499,8 @@ impl App {
             (Page::Options, 4) => o.backdrop = cycle(&Backdrop::ALL, o.backdrop, step),
             (Page::Options, 5) => o.fx = cycle(&SpeedFx::ALL, o.fx, step),
             (Page::Options, 6) => o.map = !o.map,
-            (Page::Options, 7) if act => {
+            (Page::Options, 7) => o.audio = cycle(&Audio::ALL, o.audio, step),
+            (Page::Options, 8) if act => {
                 self.page = Page::Main;
                 self.sel = 4;
             }
@@ -447,6 +581,17 @@ impl App {
         self.acc = 0;
         self.flash = 0;
         self.last_sling = 0;
+        self.cues = Cues::new();
+        self.starts = self.starts.wrapping_add(1);
+        self.last_fly = 0;
+        self.last_high = false;
+        self.last_fall = 0;
+        self.scrape_t = 0;
+        self.body = Body::rest();
+        self.last_vh = 0;
+        self.last_vl = 0;
+        // The count's first number; the others as they show (`tick`).
+        self.sound(S_COUNT, 0);
         self.log(Log::Start);
     }
 
@@ -496,7 +641,14 @@ impl App {
     /// One tick of the race, the camera and the notes.
     pub fn tick(&mut self, ctl: Ctl) {
         self.ticks += 1;
+        let count = count_shown(&self.race);
         self.race.step(Some(ctl));
+        if self.race.phase == Phase::Count && count_shown(&self.race) != count {
+            self.sound(S_COUNT, 0);
+        }
+        // SPEED FX's lens kick this tick (1/16 pixel; the largest push
+        // wins).
+        let mut kick = 0;
         self.note_t = self.note_t.saturating_add(1);
         self.flash = self.flash.saturating_sub(1);
         let fx = self.opts.fx;
@@ -514,6 +666,19 @@ impl App {
                     };
                     self.note_t = 0;
                     self.log(Log::Lap { lap: lap - 1, time });
+                    self.sound(
+                        if lap == crate::race::LAPS {
+                            S_FINAL
+                        } else {
+                            S_LAP
+                        },
+                        0,
+                    );
+                }
+                Ev::Go => {
+                    self.sound(S_GO, 0);
+                    self.body.punch();
+                    kick = kick.max(6 * 16);
                 }
                 Ev::Finish {
                     ship: 0,
@@ -524,9 +689,70 @@ impl App {
                     self.set_best(best);
                     self.note = Note::None;
                     self.log(Log::Finish { place, time });
+                    // A podium place rolls the ship once round; the rest
+                    // only sway.
+                    if place <= 3 {
+                        self.body.spin = 1;
+                        self.body.mute = SPIN_TICKS;
+                    } else {
+                        self.body.wob = 1;
+                        self.body.wob_a = WOB_FINISH;
+                    }
+                    // A win rings higher.
+                    self.sound(S_FINISH, if place == 1 { 5 * 256 } else { 0 });
                 }
                 Ev::Fell { ship: 0 } => self.log(Log::Fell),
-                Ev::Wall { ship: 0 } => knock = 2,
+                Ev::Out { ship: 0 } => {
+                    self.log(Log::Fell);
+                    knock = 2;
+                    if fx != SpeedFx::Off {
+                        self.flash = FLASH_TICKS;
+                        self.flash_c = art::SHIELD_LOW;
+                    }
+                    self.note = Note::Out;
+                    self.note_t = 0;
+                    self.sound(S_EXPLODE, 0);
+                }
+                Ev::Dive {
+                    ship: 0,
+                    grade,
+                    step,
+                    metres,
+                } => {
+                    let sh = &self.race.ships[0];
+                    self.note = Note::Dive(grade, step, metres);
+                    self.note_t = 0;
+                    // The charge's shock ring, and a jolt.
+                    self.cues.ring = RING_TICKS;
+                    self.cues.ring_s = sh.s;
+                    self.cues.ring_x = sh.x;
+                    self.cues.ring_c = match grade {
+                        DIVE_PERFECT => art::GOLD,
+                        DIVE_GOOD => art::SEL,
+                        _ => art::VIOLET,
+                    };
+                    self.cues.ring_big = step >= 3;
+                    let s = match grade {
+                        DIVE_PERFECT => S_DIVE_PERFECT,
+                        DIVE_GOOD => S_DIVE_GOOD,
+                        DIVE_LATE => S_DIVE_LATE,
+                        _ => S_DIVE_EARLY,
+                    };
+                    self.sound(s, 0);
+                    knock = if grade == DIVE_PERFECT || step >= 3 {
+                        2
+                    } else {
+                        1
+                    };
+                }
+                Ev::Wall { ship: 0 } => {
+                    knock = 2;
+                    self.body
+                        .knock(side(self.race.ships[0].vl - self.last_vl), true);
+                    // Above the wall (1.1 m) it is the catch fence.
+                    let fence = self.race.ships[0].h > FM * 11 / 10;
+                    self.sound(if fence { S_FENCE } else { S_WALL }, 0);
+                }
                 Ev::Boost { ship: 0 } => {
                     if fx != SpeedFx::Off {
                         self.flash = FLASH_TICKS;
@@ -536,16 +762,108 @@ impl App {
                         self.note = Note::Boost;
                         self.note_t = 0;
                     }
+                    self.sound(S_BOOST, 0);
+                    self.body.punch();
+                    kick = kick.max(6 * 16);
                 }
                 _ => {}
             }
         }
         let sh = &self.race.ships[0];
-        if sh.sling > self.last_sling && fx != SpeedFx::Off {
-            self.flash = FLASH_TICKS;
-            self.flash_c = art::CHAIN[usize::from(sh.chain.clamp(1, 6))];
+        // Where the player's flight comes down, while a dive can pay.
+        // A landing's shock ring runs out around the ship.
+        self.cues.ring = self.cues.ring.saturating_sub(1);
+        self.cues.ring_s = sh.s;
+        self.cues.ring_x = sh.x;
+        self.cues.land = if sh.high && self.race.phase == Phase::Run {
+            sh.land_in(self.race.tr())
+        } else {
+            None
+        };
+        self.cues.pays = self
+            .cues
+            .land
+            .is_some_and(|l| l.hold_pays(sh) == Some(true));
+        let slung = sh.sling > self.last_sling;
+        // A sling's stretch: 12 % at step 1 to 20 % at step 3, a point
+        // more for each level the chain is past the step, at most 22 %.
+        let (step, chain) = (i32::from(sh.sling_step), i32::from(sh.chain));
+        let snap = (8 + 4 * step + (chain - step).max(0)).min(22) * 41;
+        if slung {
+            kick = kick.max(if step >= 3 || chain >= 4 { 10 } else { 8 } * 16);
+            let chain = sh.chain.clamp(1, 6);
+            if fx != SpeedFx::Off {
+                self.flash = FLASH_TICKS;
+                self.flash_c = art::CHAIN[usize::from(chain)];
+            }
+            // Each level of the chain a whole tone higher.
+            self.sound(S_SLING, i16::from(chain - 1) * 2 * 256);
         }
+        let sh = &self.race.ships[0];
         self.last_sling = sh.sling;
+        // A scrape along a wall or a ship (at most every 9 ticks), a
+        // high flight's touchdown, the ship put back after a fall.
+        let scrape = sh.hit == 8 && sh.fall == 0;
+        let touch = self.last_fly > 0 && sh.fly == 0 && sh.fall == 0;
+        let high = self.last_high;
+        let landed = touch && high;
+        let back = self.last_fall > 0 && sh.fall == 0;
+        self.last_fly = sh.fly;
+        self.last_high = sh.high;
+        self.last_fall = sh.fall;
+        self.scrape_t = self.scrape_t.saturating_sub(1);
+        let scraped = scrape && self.scrape_t == 0 && knock < 2;
+        if scraped {
+            self.scrape_t = 9;
+            self.sound(S_SCRAPE, 0);
+        }
+        if landed {
+            self.sound(S_LAND, 0);
+        }
+        if back {
+            self.sound(S_RESPAWN, 0);
+        }
+        // The body: a touchdown squashes (the harder, the more; a sling
+        // let go on it snaps once the squash is seen), a let-go dive
+        // pops, a scrape sways a little.
+        let sh = &self.race.ships[0];
+        let b = &mut self.body;
+        let fall = (-self.last_vh).max(0);
+        if touch && (high || fall >= 3_000) {
+            // 30 % flatter, 45 % wider and dropped 0.19 m; a fall of
+            // 6.9 m/s or more: 45 %, 50 % and 0.38 m (the draw's
+            // limits).
+            let e = ((fall - 3_000).max(0) * 614 / 15_000).min(614);
+            b.land(1_229 + e, 48 + e * 48 / 614);
+            if slung {
+                b.snap_in = 5;
+                b.snap_len = snap as i16;
+            }
+        } else if slung {
+            b.snap(snap);
+        }
+        if sh.dove == 1 && sh.fly > 0 {
+            b.dive_pop();
+        }
+        if scraped {
+            b.knock(side(sh.vl - self.last_vl), false);
+        }
+        if kick > 0 {
+            self.cam.kick = self.cam.kick.max(fx.of(kick));
+            b.kick_hold = 1;
+        } else if b.kick_hold > 0 {
+            b.kick_hold -= 1;
+        } else {
+            self.cam.kick = self.cam.kick * 13 / 16;
+        }
+        b.step(sh, self.race.tick);
+        // A new number of the count pops in (after the step, so its
+        // largest size shows two ticks).
+        if count_shown(&self.race).is_some() && count_shown(&self.race) != count {
+            b.count_t = 0;
+        }
+        self.last_vh = sh.vh;
+        self.last_vl = sh.vl;
         let (tr, top, tick) = (self.race.tr(), self.race.class.top(), self.race.tick);
         self.cam
             .feel(sh, top, fx, knock, tick, self.opts.view == ViewKind::Nose);
@@ -666,6 +984,7 @@ impl App {
     pub fn draw(&mut self, f: &mut Frame, time: u32) {
         self.frames = self.frames.wrapping_add(1);
         let mut st = Stats::default();
+        let rest = Body::rest();
         let (view, time) = if self.scene == Scene::Title {
             (ViewKind::Show, self.race.tick)
         } else {
@@ -678,6 +997,16 @@ impl App {
             view,
             self.opts.detail,
             self.opts.fx,
+            if self.scene == Scene::Race {
+                self.cues
+            } else {
+                Cues::new()
+            },
+            if self.scene == Scene::Race {
+                &self.body
+            } else {
+                &rest
+            },
             time,
             &mut st,
         );
@@ -745,6 +1074,11 @@ pub fn class_index(c: Class) -> usize {
 
 fn in_box(x: i16, y: i16, b: (i16, i16, u16, u16)) -> bool {
     x >= b.0 && y >= b.1 && x < b.0 + b.2 as i16 && y < b.1 + b.3 as i16
+}
+
+/// -1, or 1 (a slip that did not change counts as right).
+fn side(v: i32) -> i16 {
+    if v < 0 { -1 } else { 1 }
 }
 
 fn cycle<T: Copy + PartialEq>(all: &[T], now: T, step: i32) -> T {

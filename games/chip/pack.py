@@ -44,7 +44,7 @@ import zlib
 MAGIC = int.from_bytes(b"GAME", "little")
 MAGIC_FLASH = int.from_bytes(b"GAMF", "little")
 # The game contract's version (game_api::API_VERSION).
-API_VERSION = 3
+API_VERSION = 4
 
 
 def main():

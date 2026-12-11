@@ -262,6 +262,8 @@ fn ship_of(v: &[i64]) -> Result<Ship, String> {
         settle: n(v[34], "SETTLE")?,
         lean: n(v[35], "LEAN")?,
         rest: n(v[36], "REST")?,
+        // Not in the path files: a ship on the road, no flight, no dive.
+        ..Ship::new()
     })
 }
 
@@ -1407,8 +1409,8 @@ fn ghost_report(p: &PathFile, contacts: Contacts) -> Report {
         top
     };
     let mut start_line = String::from("  start (grid to line)                ");
-    for i in 1..SHIPS {
-        let d = first_line(&r.samples[i]).map(|t| (t - own_line) / 60.0);
+    for sm in &r.samples[1..SHIPS] {
+        let d = first_line(sm).map(|t| (t - own_line) / 60.0);
         let _ = write!(start_line, " {:>+8.2}", d.unwrap_or(f64::NAN));
     }
     let _ = writeln!(s, "{start_line}");
@@ -1424,13 +1426,13 @@ fn ghost_report(p: &PathFile, contacts: Contacts) -> Report {
             zone_top(own, z)
         );
         let mut tops = 0.0;
-        for i in 1..SHIPS {
-            let rt = zone_time(&r.samples[i], z);
+        for sm in &r.samples[1..SHIPS] {
+            let rt = zone_time(sm, z);
             let d = match (rt, ot) {
                 (Some(a), Some(b)) => (a - b) / 60.0,
                 _ => f64::NAN,
             };
-            tops += zone_top(&r.samples[i], z);
+            tops += zone_top(sm, z);
             let _ = write!(s, " {d:>+8.2}");
         }
         let _ = writeln!(s, "   {:>6.1}", tops / (SHIPS - 1) as f64);
@@ -1441,8 +1443,7 @@ fn ghost_report(p: &PathFile, contacts: Contacts) -> Report {
         s,
         "\nTHE START (from GO): speed m/s 1 s and 2 s after GO, metres covered in the first 3 s, and seconds to cover the first 100 m from the ship's own grid place:"
     );
-    for i in 0..SHIPS {
-        let sm = &r.samples[i];
+    for (i, sm) in r.samples.iter().enumerate().take(SHIPS) {
         let at = |t: u32| sm.iter().find(|q| q.tick == COUNT + t);
         let p0 = sm.iter().find(|q| q.tick == COUNT).map_or(0, |q| q.prog);
         let t100 = cross(sm, p0 + 100 * i64::from(FM)).map(|t| (t - f64::from(COUNT)) / 60.0);

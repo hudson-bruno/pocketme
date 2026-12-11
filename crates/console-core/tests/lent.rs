@@ -18,7 +18,7 @@ mod common;
 
 use std::cell::Cell;
 
-use common::{DOWN, Ev, FOUR, HOME, NINE, SOUTH, Sim, art_card};
+use common::{Ev, FOUR, HOME, NINE, SOUTH, Sim, art_card};
 use console_core::game_api::LinkedGame;
 use console_core::home::{Card, LENT_BYTES};
 use console_core::{Page, msg};
@@ -182,8 +182,7 @@ fn back(sim: &mut Sim, mut log: Vec<(bool, u32, u32)>, calls_before: u32) -> Bac
 fn leave_by_menu(sim: &mut Sim) -> Back {
     assert_eq!(sim.console.page(), Page::Game);
     sim.tap_button(HOME);
-    sim.tap_button(DOWN);
-    sim.tap_button(DOWN);
+    sim.down_to_quit();
     let calls = sim.board.files.calls;
     let mut log = Vec::new();
     sim.input(Ev::Press(SOUTH));

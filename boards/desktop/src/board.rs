@@ -8,12 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-#[cfg(any(
-    feature = "bt-classic",
-    feature = "passby",
-    feature = "gps",
-    feature = "sound"
-))]
+#[cfg(any(feature = "bt-classic", feature = "passby", feature = "gps"))]
 use board_api::Absent;
 use board_api::game::{GameCallbacks, StartError};
 use board_api::link::{LOG_LINE_MAX, SECTOR};
@@ -708,15 +703,16 @@ pub struct DesktopBoard {
     pub store: FileStore,
     /// The games linked into the program.
     pub games: LinkedGames,
-    // No radio, GPS or sound on the PC: each optional part is absent.
+    // No radio or GPS on the PC: each of those optional parts is absent.
     #[cfg(feature = "bt-classic")]
     pub hci: Absent,
     #[cfg(feature = "passby")]
     pub beacon: Absent,
     #[cfg(feature = "gps")]
     pub gps: Absent,
+    /// The sound out (see `audio.rs`).
     #[cfg(feature = "sound")]
-    pub audio: Absent,
+    pub audio: crate::audio::SimAudio,
 }
 
 impl DesktopBoard {
@@ -745,7 +741,7 @@ impl DesktopBoard {
             #[cfg(feature = "gps")]
             gps: Absent,
             #[cfg(feature = "sound")]
-            audio: Absent,
+            audio: crate::audio::SimAudio::default(),
         }
     }
 
@@ -774,7 +770,7 @@ impl Board for DesktopBoard {
     #[cfg(feature = "gps")]
     type Gps = Absent;
     #[cfg(feature = "sound")]
-    type Audio = Absent;
+    type Audio = crate::audio::SimAudio;
 
     fn parts(&mut self) -> Parts<'_, Self> {
         self.parts_and_lent().0

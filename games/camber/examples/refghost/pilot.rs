@@ -327,7 +327,7 @@ pub fn fly(
         while let Some(e) = race.take_ev() {
             match e {
                 Ev::Wall { ship: 0 } => out.walls += 1,
-                Ev::Fell { ship: 0 } => out.falls += 1,
+                Ev::Fell { ship: 0 } | Ev::Out { ship: 0 } => out.falls += 1,
                 _ => {}
             }
         }

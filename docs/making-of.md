@@ -122,7 +122,7 @@ with the gamepad, and touch alone can fly a race.
 
 **Limits.** With the 56 KB code slot only 3,520 bytes of it were left
 (2026-11-23); the title screen's live backdrop took most of the 10,392
-there were the day before. The 80 KB slot left 28,096 (2026-11-28), and 19,604 after the speed effects, the chain and the map (2026-12-11). At HIGH a picture has 462 triangles on average and 662 at worst
+there were the day before. The 80 KB slot left 28,096 (2026-11-28), 19,604 after the speed effects, the chain and the map, 17,136 with the catch fence and the dive, 13,296 with the dive's cues (all 2026-12-11), 12,552 with the dive's charge (2026-12-12), and 4,744 with the sound (its effects, the engine and two songs). At HIGH a picture has 462 triangles on average and 662 at worst
 (measured on the PC).
 
 | What | Value |

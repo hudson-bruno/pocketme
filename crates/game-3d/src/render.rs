@@ -422,3 +422,224 @@ pub fn faces_eye_normal<S: Sums>(n: [i32; 3], a: [i32; 3]) -> bool {
         S::wide(n[2], a[2]),
     ) < 0
 }
+
+// ---- Stretched drawing ------------------------------------------------------------
+//
+// After everything else in this file, so that the panic places (file and
+// line) of the code above stay where they were: games that never stretch
+// build byte for byte as before.
+
+impl<C: Setup, const V: usize, const T: usize, const P: usize, K: Count> Renderer<C, V, T, P, K> {
+    /// [`Renderer::draw_in`] with the model stretched along its own
+    /// right, up and forward by `d[0] / 256`, `d[1] / 256` and
+    /// `d[2] / 256` (256 is its own shape; squash and stretch). Each
+    /// factor must stay above 0 (no mirror: smaller numbers count as 1);
+    /// keep them below about 512. The corners are stretched, the faces'
+    /// directions for [`Cull::Normal`] are turned by the inverse stretch
+    /// (so the back faces dropped are exactly the right ones), the light
+    /// stays that of the unstretched model (no flicker of its steps
+    /// while the stretch changes), and the ball grows by the largest
+    /// factor. `[256; 3]` draws exactly what [`Renderer::draw_in`] draws.
+    /// A game that calls this one should draw every object through it:
+    /// it carries its own copy of the renderer, beside the one of
+    /// [`Renderer::draw`] and [`Renderer::draw_in`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_in_stretched<H: Shade>(
+        &mut self,
+        f: &mut Frame,
+        view: &View,
+        planes: &Planes,
+        cam: &Camera,
+        shading: &H,
+        o: &Object<'_>,
+        far: i32,
+        d: [i32; 3],
+    ) -> bool {
+        self.seen = None;
+        self.planes = *planes;
+        self.draw_object_stretched(f, view, cam, shading, o, far, d.map(|k| k.max(1)))
+    }
+
+    /// `draw_object` with the model stretched by `d` (each above 0): a
+    /// copy of it with three changes, each marked "Stretch:" (the ball,
+    /// the turns, the faces' directions), kept apart so that the games
+    /// that never stretch build as before. Keep the two in step
+    /// (`an_unstretched_stretch_draws_what_draw_in_draws` compares them).
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn draw_object_stretched<H: Shade>(
+        &mut self,
+        f: &mut Frame,
+        view: &View,
+        cam: &Camera,
+        shading: &H,
+        o: &Object<'_>,
+        far: i32,
+        d: [i32; 3],
+    ) -> bool {
+        type S<C> = <C as Setup>::Sums;
+        let m = o.model;
+        // A scaled radius is rounded down, so one more keeps the ball
+        // round every corner.
+        let radius = if C::SCALE {
+            S::<C>::add(S::<C>::mul(m.radius, o.scale) / 256, 1)
+        } else {
+            m.radius
+        };
+        // Stretch: the ball grows by the largest factor (rounded down,
+        // so one more).
+        let dmax = d[0].max(d[1]).max(d[2]);
+        let radius = if dmax > 256 {
+            S::<C>::add(S::<C>::mul(radius, dmax) / 256, 1)
+        } else {
+            radius
+        };
+        let Some(centre) = in_view::<C>(&self.planes, cam, o.pos, radius, far) else {
+            return false;
+        };
+        let nv = m.verts.len().min(V);
+        let planes = self.planes.p;
+        // Model to camera: the camera's turn after the object's, scaled.
+        let to_cam = cam.rot.mul_with::<S<C>>(&o.rot);
+        let to_cam = if C::SCALE {
+            to_cam.scaled_with::<S<C>>(o.scale)
+        } else {
+            to_cam
+        };
+        // Stretch: the corners by `d`, the faces' directions by its
+        // cofactor (diag(d1 d2, d0 d2, d0 d1): the inverse times the
+        // determinant, above 0), which keeps the sign of each face's
+        // facing exact.
+        let n = [
+            S::<C>::mul(d[1], d[2]) >> 8,
+            S::<C>::mul(d[0], d[2]) >> 8,
+            S::<C>::mul(d[0], d[1]) >> 8,
+        ];
+        let (to_cam, to_cam_n) = (
+            to_cam.stretched_with::<S<C>>(d),
+            to_cam.stretched_with::<S<C>>(n),
+        );
+        // Is the whole ball inside every plane? Then nothing is cut.
+        let all_in = C::INSIDE_SHORTCUT
+            && S::<C>::sub(centre[2], radius) >= C::NEAR
+            && (1..5).all(|k| {
+                self.planes.side::<S<C>>(k, centre)
+                    >= S::<C>::mul64(i64::from(radius), self.planes.len[k])
+            });
+        for i in 0..nv {
+            let v = m.verts[i];
+            let p = to_cam.apply_with::<S<C>>([i32::from(v[0]), i32::from(v[1]), i32::from(v[2])]);
+            let p = [
+                S::<C>::add(p[0], centre[0]),
+                S::<C>::add(p[1], centre[1]),
+                S::<C>::add(p[2], centre[2]),
+            ];
+            self.cs[i] = p;
+            let mut out = 0u8;
+            if !all_in {
+                for (k, pl) in planes.iter().enumerate() {
+                    if plane_dist_with::<S<C>>(pl, &p) < 0 {
+                        out |= 1 << k;
+                    }
+                }
+            }
+            self.out[i] = out;
+            if out == 0 {
+                let s = C::project(view, p);
+                self.stats.projected::<S<C>>();
+                self.sp[i] = [s[0] as i16, s[1] as i16];
+            }
+        }
+        self.stats.object::<S<C>>();
+        self.stats.verts::<S<C>>(nv as u32);
+        let mut nt = 0usize;
+        for (fi, face) in m.faces.iter().enumerate() {
+            self.stats.face::<S<C>>();
+            let [ia, ib, ic] = face.v.map(usize::from);
+            if ia >= nv || ib >= nv || ic >= nv {
+                continue;
+            }
+            let (oa, ob, oc) = (self.out[ia], self.out[ib], self.out[ic]);
+            if oa & ob & oc != 0 {
+                continue;
+            }
+            let (a, b, c) = (self.cs[ia], self.cs[ib], self.cs[ic]);
+            let front = match C::CULL {
+                Cull::Corners => faces_eye::<S<C>>(a, b, c),
+                Cull::Normal => {
+                    let nm = m.normals[fi];
+                    let nm = [i32::from(nm[0]), i32::from(nm[1]), i32::from(nm[2])];
+                    // Stretch: the directions by the cofactor.
+                    faces_eye_normal::<S<C>>(to_cam_n.apply_with::<S<C>>(nm), a)
+                }
+            };
+            if !front {
+                continue;
+            }
+            self.stats.front::<S<C>>();
+            let nm = m.normals[fi];
+            let nw =
+                o.rot
+                    .apply_with::<S<C>>([i32::from(nm[0]), i32::from(nm[1]), i32::from(nm[2])]);
+            let depth = C::depth(a[2], b[2], c[2]);
+            let mat = if face.mat == o.swap.0 {
+                o.swap.1
+            } else {
+                face.mat
+            };
+            let colour = shading.paint::<S<C>>(mat, nw, depth);
+            if oa | ob | oc == 0 {
+                let t = Tri {
+                    p: [self.sp[ia], self.sp[ib], self.sp[ic]],
+                    c: colour,
+                };
+                self.push(&mut nt, t, depth);
+                continue;
+            }
+            // Cut by the planes the corners are outside of.
+            self.stats.clipped::<S<C>>();
+            let mut poly = [[0i32; 3]; P];
+            poly[0] = a;
+            poly[1] = b;
+            poly[2] = c;
+            let n = clip_polygon_with::<C, P>(&mut poly, 3, &planes, oa | ob | oc);
+            if n < 3 {
+                continue;
+            }
+            let mut sp = [[0i16; 2]; P];
+            for k in 0..n {
+                let s = C::project(view, poly[k]);
+                self.stats.projected::<S<C>>();
+                sp[k] = [
+                    s[0].clamp(-GUARD, GUARD) as i16,
+                    s[1].clamp(-GUARD, GUARD) as i16,
+                ];
+            }
+            // A fan of triangles from the first corner.
+            for k in 1..n - 1 {
+                let t = Tri {
+                    p: [sp[0], sp[k], sp[k + 1]],
+                    c: colour,
+                };
+                self.push(&mut nt, t, depth);
+            }
+        }
+        // Far to near (insertion sort: a few dozen triangles).
+        let keys = &mut self.keys[..nt];
+        for i in 1..keys.len() {
+            let k = keys[i];
+            let mut j = i;
+            while j > 0 && keys[j - 1] < k {
+                keys[j] = keys[j - 1];
+                j -= 1;
+            }
+            keys[j] = k;
+        }
+        for i in 0..nt {
+            let t = self.tris[(self.keys[i] & 0xFF) as usize];
+            let p = t.p.map(|q| [i32::from(q[0]), i32::from(q[1])]);
+            fill_into::<S<C>, K>(f, &view.area, &p, t.c, &mut self.stats);
+        }
+        true
+    }
+}

@@ -85,11 +85,13 @@ sequenceDiagram
     C->>G: exit, when the player chooses Back to home
 ```
 
-**Versions.** The contract is version 3 (`API_VERSION`), and the oldest
+**Versions.** The contract is version 4 (`API_VERSION`), and the oldest
 the console runs is 3 (`MIN_GAME_VERSION`); version 3 put the four players
 in the middle of `Input`, so version 2 files are refused. Every table
 starts with its size and version and only grows at the end, so from
-version 3 on, fields one side lacks read as 0. The loader refuses a file
+version 3 on, fields one side lacks read as 0. Version 4 (2026-12-11)
+added sound at the end of `GameFrame`: a version 3 game runs silent,
+and a version 4 game on a console without sound runs silent too. The loader refuses a file
 below version 3 with GAME IS TOO OLD, and the kit's entry returns null
 when the console's table is older than version 3 or too small.
 
@@ -543,30 +545,30 @@ and, once the game has media scenes, `TITLES` in
 
 ## The fourteen programs and their sizes
 
-Bytes, measured on the PC by `games/build-chip.sh` on 2026-11-28 (CAMBER
-on 2026-12-11), for the 80 KB code slot
+Bytes, measured on the PC by `games/build-chip.sh` in one build with
+game interface 4 (the sound), for the 80 KB code slot
 ([games/README.md](../games/README.md#building-for-the-chip-build-chipsh)).
 "Room left" is 131,072 (the two slots together) minus code and data. All
 but CAMBER have overflow checks on.
 
 | Game | What it is | Code | Past the slot | Data | Room left |
 |---|---|---|---|---|---|
-| BENCH | speed test, not a game | 46,428 | 0 | 48,924 | 35,720 |
-| CAMBER | hover racing in 3D | 62,316 | 0 | 20,388 | 48,368 |
-| DRIVE3D | rally prototype | 61,596 | 0 | 37,068 | 32,408 |
-| HAIRPIN | pseudo-3D kart race | 37,604 | 0 | 12,588 | 80,880 |
-| KESTREL | 3D courier flight | 40,868 | 0 | 20,916 | 69,288 |
-| LANDER | moon lander | 28,512 | 0 | 9,652 | 92,908 |
-| LANTERN | ray-cast mine | 32,040 | 0 | 40,124 | 58,908 |
-| MERCATOR | 3D space trading | 75,972 | 0 | 28,108 | 26,992 |
-| PADTEST | shows every input | 8,000 | 0 | 2,052 | 121,020 |
-| PROTO3D | 3D platformer prototype | 73,168 | 0 | 28,604 | 29,300 |
-| ROOFTOP | platformer | 19,460 | 0 | 8,628 | 102,984 |
-| SKIMMER | air hockey, 1 to 4 | 35,308 | 0 | 7,700 | 88,064 |
-| STARDUST | toy | 6,556 | 0 | 2,364 | 122,152 |
-| TUNDRA | ice hockey, 1 to 4 | 34,500 | 0 | 8,084 | 88,488 |
+| BENCH | speed test, not a game | 46,348 | 0 | 48,924 | 35,800 |
+| CAMBER | hover racing in 3D | 77,176 | 0 | 29,148 | 24,748 |
+| DRIVE3D | rally prototype | 61,516 | 0 | 37,068 | 32,488 |
+| HAIRPIN | pseudo-3D kart race | 37,500 | 0 | 12,588 | 80,984 |
+| KESTREL | 3D courier flight | 40,776 | 0 | 20,916 | 69,380 |
+| LANDER | moon lander | 28,424 | 0 | 9,652 | 92,996 |
+| LANTERN | ray-cast mine | 31,952 | 0 | 40,124 | 58,996 |
+| MERCATOR | 3D space trading | 75,888 | 0 | 28,108 | 27,076 |
+| PADTEST | shows every input | 7,920 | 0 | 2,052 | 121,100 |
+| PROTO3D | 3D platformer prototype | 73,092 | 0 | 28,604 | 29,376 |
+| ROOFTOP | platformer | 19,368 | 0 | 8,628 | 103,076 |
+| SKIMMER | air hockey, 1 to 4 | 35,204 | 0 | 7,700 | 88,168 |
+| STARDUST | toy | 6,480 | 0 | 2,364 | 122,228 |
+| TUNDRA | ice hockey, 1 to 4 | 34,396 | 0 | 8,084 | 88,592 |
 
-MERCATOR's flash part: 81,076 of 81,920 bytes of code and 25,732 of
+MERCATOR's flash part: 81,068 of 81,920 bytes of code and 25,732 of
 32,768 bytes of constants.
 <p align="center">
   <img src="media/mercator-flight.gif" width="320" alt="Flying in toward the station past a departing hauler and a passing warden, until the tow lane takes over."><br>

@@ -196,6 +196,7 @@ pub const SIM_KEYS: &[(&str, &str)] = &[
     ("P", "pause / go on"),
     ("N", "one frame on (while paused)"),
     ("F1", "overlay: changed areas and bytes sent"),
+    ("F2", "sound off or on (builds with `sound`)"),
     ("F12", "screenshot (PNG of the panel)"),
     ("Escape", "quit"),
 ];
@@ -263,6 +264,9 @@ pub fn help_table() -> String {
         out.push_str(&format!("  {key:<10} {label}\n"));
     }
     out.push_str("  mouse      touch (hold the left button)\n");
+    if cfg!(feature = "window") {
+        out.push_str("  gamepad    a real one, by button place (see the README)\n");
+    }
     out
 }
 

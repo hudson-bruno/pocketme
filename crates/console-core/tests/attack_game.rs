@@ -192,8 +192,10 @@ fn start_toy() -> Sim {
 /// Picks "BACK TO HOME" in the pause menu.
 fn back_to_home(sim: &mut Sim) {
     sim.tap_button(HOME);
-    sim.tap_button(common::DOWN);
-    sim.tap_button(common::DOWN);
+    // The last line (VOLUME comes before it with the feature `sound`).
+    for _ in 1..console_core::pause::GAME_ITEMS.len() {
+        sim.tap_button(common::DOWN);
+    }
     sim.tap_button(SOUTH);
 }
 

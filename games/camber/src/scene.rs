@@ -23,7 +23,9 @@ use crate::poly::{
     Camber, Camera, MAX_POLY, NEAR as NEAR_PLANE, Object, Planes, Pt, Rect, Renderer, Stats, Steps,
     View, draw_poly,
 };
-use crate::race::{HOVER, Race, SHIPS, Ship, heat_step};
+use crate::race::{
+    DIVE_GOOD, DIVE_PERFECT, FENCE_H, HEAT_3, HOVER, Land, Race, SHIPS, Ship, heat_step,
+};
 use crate::track::{
     ARCH, BOOST, CHARGE, FM, GANTRY, GAP, LIGHTS, PILLAR, PORTAL, ROOF, SCEN_L, SCEN_R, SEG_BITS,
     Track, WALL_L, WALL_R,
@@ -196,6 +198,10 @@ pub struct Cam {
     /// view (heading, pitch).
     pub shake: i32,
     pub jolt: (i32, i32),
+    /// SPEED FX's lens kick on a push (a sling, a boost pad, the GO;
+    /// 1/16 pixel, decaying): as much as the lens can still widen goes
+    /// into the lens, the rest into the camera's pull. The app sets it.
+    pub kick: i32,
 }
 
 impl Cam {
@@ -214,12 +220,19 @@ impl Cam {
             last_v: i32::MIN,
             shake: 0,
             jolt: (0, 0),
+            kick: 0,
         }
+    }
+
+    /// The part of the lens kick the lens takes (never wider than
+    /// [`FOCAL_MIN`]).
+    fn kick_lens(&self) -> i32 {
+        self.kick.min(self.zoom - FOCAL_MIN * 16).max(0)
     }
 
     /// The lens in whole pixels.
     pub fn focal(&self) -> i32 {
-        ((self.zoom + 8) / 16).clamp(FOCAL_MIN, FOCAL)
+        ((self.zoom - self.kick_lens() + 8) / 16).clamp(FOCAL_MIN, FOCAL)
     }
 
     /// One tick of the speed's feel for ship `sh` (before
@@ -281,7 +294,11 @@ impl Cam {
         // that back in (it stays where it is from the nose).
         let s = if kind == ViewKind::Chase || kind == ViewKind::Far {
             let dolly = back * (FOCAL * 16 - self.zoom) / (FOCAL * 32);
-            sh.s - back - self.pull + dolly
+            // The lens kick is left out of the dolly (the ship shoots
+            // away from the eye); what the lens could not take pulls the
+            // camera back, 5 cm a pixel, at most half a metre.
+            let kicked = ((self.kick - self.kick_lens()) * (FM / 320)).min(FM / 2);
+            sh.s - back - self.pull - kicked + dolly
         } else {
             sh.s - back
         };
@@ -554,6 +571,416 @@ fn dot(a: [i32; 3], b: [i32; 3]) -> i64 {
 }
 
 /// Everything one picture's drawing needs.
+/// Ticks a paid dive landing's shock ring lasts.
+pub const RING_TICKS: u8 = 24;
+/// The dive target's inner ring (world units): the outer ring closes on
+/// it as the let-go's best moment nears ([`target`]).
+const RING_IN: i32 = M * 13 / 10;
+
+/// The player's dive cues the race picture draws (the app keeps them,
+/// the race never sees them).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cues {
+    /// Where the flight comes down with a dive let go now
+    /// ([`Ship::land_in`]); None on the ground or in a low hop.
+    pub land: Option<Land>,
+    /// Whether a let-go now pays, as far as the dive's hold goes
+    /// ([`Land::hold_pays`]): only then the cues show GOOD or PERFECT.
+    pub pays: bool,
+    /// A paid dive's shock ring: ticks left (0: none), its spot, its
+    /// colour, and whether it paid a step 3 sling (a wider ring, more
+    /// sparks).
+    pub ring: u8,
+    pub ring_s: i32,
+    pub ring_x: i32,
+    pub ring_c: u8,
+    pub ring_big: bool,
+}
+
+impl Cues {
+    pub const fn new() -> Cues {
+        Cues {
+            land: None,
+            pays: false,
+            ring: 0,
+            ring_s: 0,
+            ring_x: 0,
+            ring_c: 0,
+            ring_big: false,
+        }
+    }
+}
+
+impl Default for Cues {
+    fn default() -> Self {
+        Cues::new()
+    }
+}
+
+// ---- The player's ship's body ---------------------------------------------------------
+
+/// The springs' stiffness and damping (per tick, in 1/256). Soft: about
+/// 13 % past rest, settled in about 25 ticks (a shape followed, the
+/// victory roll's end). Jelly (every pop): one clear bounce about 28 %
+/// past rest and a small one back, settled to the eye in about 22 ticks
+/// and wholly in about 33.
+const SOFT: (i32, i32) = (40, 100);
+const JELLY: (i32, i32) = (44, 74);
+
+/// One channel of the player's ship's body: how far it is from rest (a
+/// size in 1/4096 of the ship's own, world units or angle units), its
+/// speed, the ticks it holds still at a peak (so a picture at 30 a
+/// second never misses one) and its spring (jelly or soft).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Spring {
+    pub x: i32,
+    pub v: i32,
+    pub hold: u8,
+    pub jelly: bool,
+}
+
+impl Spring {
+    pub const REST: Spring = Spring {
+        x: 0,
+        v: 0,
+        hold: 0,
+        jelly: false,
+    };
+
+    /// Jumps to `x`, holds it `hold` ticks (this one counted), then
+    /// springs back.
+    pub fn hit(&mut self, x: i32, hold: u8, jelly: bool) {
+        *self = Spring {
+            x,
+            v: 0,
+            hold,
+            jelly,
+        };
+    }
+
+    /// One tick towards `to`.
+    pub fn step(&mut self, to: i32) {
+        if self.hold > 0 {
+            self.hold -= 1;
+            return;
+        }
+        let (k, c) = if self.jelly { JELLY } else { SOFT };
+        self.v += (k * (to - self.x) - c * self.v) / 256;
+        self.x += self.v;
+        // Whole numbers leave a dead band round the rest: snap into it.
+        if (to - self.x).abs() < 8 && self.v.abs() < 8 {
+            *self = Spring {
+                x: to,
+                ..Spring::REST
+            };
+        }
+    }
+}
+
+/// The body's sizes drawn at most this far from the ship's own (in
+/// 1/256): 55 % to 150 %, whatever the springs add up to.
+pub const BODY_MIN: i32 = 141;
+pub const BODY_MAX: i32 = 384;
+
+/// Ticks of the finish's victory roll.
+pub const SPIN_TICKS: u8 = 40;
+/// Ticks of a wall's wobble (two swings, a sixteenth of a turn of its
+/// sine a tick, fading).
+pub const WOB_TICKS: u8 = 32;
+/// A wall's wobble (angle units, about 14 degrees), a scrape's (5) and
+/// the sway of a finish off the podium.
+pub const WOB_WALL: i16 = 2_600;
+pub const WOB_SCRAPE: i16 = 900;
+pub const WOB_FINISH: i16 = 2_600;
+
+/// SPEED FX: the player's ship's squash, stretch and sway (the app steps
+/// it once a tick, so 30 and 60 a second show the same; the race never
+/// sees it). Drawn only for the player's ship, at SPEED FX's strength.
+/// Sized to read at a glance from behind (CHASE): there the camera looks
+/// down on the hull, so its width is the picture's width and its length
+/// (and the nose's pitch) the picture's height, while its height hardly
+/// shows; every pop works on width and length first, height for the
+/// other views.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Body {
+    /// Width, height and length, in 1/4096 of the ship's own (0: as
+    /// built).
+    pub wid: Spring,
+    pub hgt: Spring,
+    pub len: Spring,
+    /// Up from the hover height (world units).
+    pub dy: Spring,
+    /// Nose up and bank right (angle units).
+    pub pitch: Spring,
+    pub roll: Spring,
+    /// Ticks the rattle ([`ship_rattle`]) is halved, and held off.
+    pub duck: u8,
+    pub mute: u8,
+    /// A sling's snap waiting for a touchdown's squash: ticks left (0:
+    /// none) and its length.
+    pub snap_in: u8,
+    pub snap_len: i16,
+    /// Ticks since the count's number changed (the HUD's pop).
+    pub count_t: u8,
+    /// The victory roll's tick (0: none; [`SPIN_TICKS`] when done).
+    pub spin: u8,
+    /// A wall's wobble: its tick (0: none) and its size and side (angle
+    /// units, bank right).
+    pub wob: u8,
+    pub wob_a: i16,
+    /// Ticks the camera's lens kick ([`Cam::kick`]) holds before it
+    /// fades.
+    pub kick_hold: u8,
+    /// The carve's heat step last tick (each step up squeezes).
+    pub heat_s: u8,
+    /// The shiver at full heat: its tick, 1 to [`SHIVER_TICKS`] round
+    /// and round (0: none).
+    pub shiv: u8,
+}
+
+/// The carve's coil at full heat ([`HEAT_3`]; less in proportion to the
+/// heat on the way): width, height and length (1/4096 of the ship's
+/// own), drop (world units) and nose down (angle units): 35 % wider,
+/// 12 % lower, 22 % shorter, 0.06 m down and 6.6 degrees nose down.
+/// From behind (CHASE) measured about 20 % wider and 23 % flatter in the
+/// picture: the width is the picture's width, the length and the nose's
+/// pitch its height (the length also takes a little width).
+pub const COIL: [i32; 5] = [1_434, -492, -900, -16, -1_200];
+/// The squeeze each heat step reached adds to the coil, held 3 ticks
+/// then sprung back (jelly): width, length, nose down. From behind
+/// measured 2 to 14 % wider and 7 to 12 % flatter again (the higher the
+/// step, the more).
+pub const SQUEEZE: [i32; 3] = [410, -512, -300];
+/// The shiver at full heat: the width and the length swing this far
+/// (1/4096) against each other, two ticks one way, two the other (15 a
+/// second at 60; at 30 a second every picture the other way). From
+/// behind measured about 3 % each way.
+pub const SHIVER: i32 = 200;
+pub const SHIVER_TICKS: u8 = 4;
+
+impl Body {
+    pub const fn rest() -> Body {
+        Body {
+            wid: Spring::REST,
+            hgt: Spring::REST,
+            len: Spring::REST,
+            dy: Spring::REST,
+            pitch: Spring::REST,
+            roll: Spring::REST,
+            duck: 0,
+            mute: 0,
+            snap_in: 0,
+            snap_len: 0,
+            count_t: 0,
+            spin: 0,
+            wob: 0,
+            wob_a: 0,
+            kick_hold: 0,
+            heat_s: 0,
+            shiv: 0,
+        }
+    }
+
+    /// Whether every channel is at rest (the count's pop, a finished
+    /// victory roll and the carve's last heat step aside).
+    pub fn at_rest(&self) -> bool {
+        let r = Spring::REST;
+        [self.wid, self.hgt, self.len, self.dy, self.pitch, self.roll] == [r; 6]
+            && self.snap_in == 0
+            && self.wob == 0
+            && self.shiv == 0
+            && (self.spin == 0 || self.spin == SPIN_TICKS)
+    }
+
+    /// The shiver's swing now (1/4096: added to the width, taken from
+    /// the length; 0 below full heat).
+    pub fn shiver(&self) -> i32 {
+        match self.shiv {
+            0 => 0,
+            t if t <= SHIVER_TICKS / 2 => SHIVER,
+            _ => -SHIVER,
+        }
+    }
+
+    /// The pop of a push, `p` (1/4096) its strength: at once thinner by
+    /// a fifth more than `p`, longer and taller by three quarters and a
+    /// half of it, the nose up (three quarters of `p` in angle units) and
+    /// lifted, held 5 ticks, then a jelly spring back through a wide,
+    /// short bounce; the rattle halved meanwhile. From behind, `p` 25 %:
+    /// about 20 % thinner and 30 % taller in the picture.
+    fn pop(&mut self, p: i32) {
+        self.wid.hit(-p * 6 / 5, 5, true);
+        self.len.hit(p * 3 / 4, 5, true);
+        self.hgt.hit(p / 2, 5, true);
+        self.pitch.hit(p * 3 / 4, 5, true);
+        self.dy.hit(p / 32, 5, true);
+        self.duck = 8;
+    }
+
+    /// A sling let go, `l` (1/4096) its strength (12 % at step 1 to 22 %
+    /// at step 3 with a long chain): a pop of half as much again and a
+    /// little more (21 % to 36 %).
+    pub fn snap(&mut self, l: i32) {
+        self.pop(l * 3 / 2 + 123);
+    }
+
+    /// A boost pad's push (and the GO): a pop of 25 %.
+    pub fn punch(&mut self) {
+        self.pop(1_024);
+    }
+
+    /// A touchdown's squash, `q` (1/4096) its weight (30 % to 45 %): half
+    /// as much again wider (at most half the ship's width), `q` flatter,
+    /// three fifths of it shorter, the nose dipped
+    /// (four fifths of `q` in angle units) and dropped `drop` (world
+    /// units), held 5 ticks, then a jelly bounce up long and tall; the
+    /// rattle off meanwhile. From behind, `q` 30 %: about 20 % wider and
+    /// 30 % flatter in the picture.
+    pub fn land(&mut self, q: i32, drop: i32) {
+        self.wid.hit((q * 3 / 2).min(2_048), 5, true);
+        self.hgt.hit(-q, 5, true);
+        self.len.hit(-q * 3 / 5, 5, true);
+        self.pitch.hit(-q * 4 / 5, 5, true);
+        self.dy.hit(-drop, 5, true);
+        self.mute = 5;
+    }
+
+    /// A dive let go in the air: the wings thrown wide (25 %), the hull
+    /// short (10 %) and flat (10 %), held 3 ticks, a jelly spring back.
+    pub fn dive_pop(&mut self) {
+        self.wid.hit(1_024, 3, true);
+        self.len.hit(-410, 3, true);
+        self.hgt.hit(-410, 3, true);
+    }
+
+    /// A wall (`hard`) or a scrape on side `side` (bank right +1): the
+    /// wobble, and the hull squashed across (20 %, a scrape 8 %) and
+    /// pushed long (10 %, a scrape 4 %), a jelly spring back.
+    pub fn knock(&mut self, side: i16, hard: bool) {
+        let (a, w, hold) = if hard {
+            (WOB_WALL, 820, 3)
+        } else {
+            (WOB_SCRAPE, 328, 2)
+        };
+        self.wob = 1;
+        self.wob_a = a * side;
+        self.wid.hit(-w, hold, true);
+        self.len.hit(w / 2, hold, true);
+    }
+
+    /// One tick for the player's ship `sh` at the race's tick `tick`:
+    /// the shape it is pulled towards (a carve's coil by its heat, with a
+    /// squeeze at each heat step reached and a shiver at full heat; a
+    /// dive's tuck; a kept charge's throb) and every spring and clock.
+    pub fn step(&mut self, sh: &Ship, tick: u32) {
+        let heat = if sh.carve != 0 && !sh.diving() && sh.hold == 0 {
+            sh.heat.clamp(0, HEAT_3)
+        } else {
+            0
+        };
+        let s = heat_step(heat);
+        // The coil's share of its full size (1/4096).
+        let c = heat * 4_096 / HEAT_3;
+        let (w, h, l, y, p) = if sh.diving() {
+            // The tuck: curled up, 27 % thinner, 10 % shorter and 10 %
+            // taller (from behind about a quarter thinner in the
+            // picture).
+            (-1_106, 410, -410, 0, 0)
+        } else if sh.hold > 0 {
+            (if tick & 4 != 0 { 246 } else { -246 }, 0, 0, 0, 0)
+        } else if c > 0 {
+            // The coil grows with the heat (followed by the springs):
+            // wider, flatter, shorter, lower and nose down ([`COIL`] at
+            // full heat).
+            let [w, h, l, y, p] = COIL.map(|v| v * c / 4_096);
+            (w, h, l, y, p)
+        } else {
+            (0, 0, 0, 0, 0)
+        };
+        if s > self.heat_s {
+            // A step reached squeezes: past the coil, held, and back.
+            self.wid.hit(w + SQUEEZE[0], 3, true);
+            self.len.hit(l + SQUEEZE[1], 3, true);
+            self.pitch.hit(p + SQUEEZE[2], 3, true);
+        }
+        self.heat_s = s;
+        // Full heat shivers (from its first tick; let go, it stops).
+        self.shiv = if s >= 3 {
+            self.shiv % SHIVER_TICKS + 1
+        } else {
+            0
+        };
+        if self.snap_in > 0 {
+            self.snap_in -= 1;
+            if self.snap_in == 0 {
+                self.snap(i32::from(self.snap_len));
+            }
+        }
+        self.wid.step(w);
+        self.hgt.step(h);
+        self.len.step(l);
+        self.dy.step(y);
+        self.pitch.step(p);
+        self.roll.step(0);
+        self.duck = self.duck.saturating_sub(1);
+        self.mute = self.mute.saturating_sub(1);
+        self.count_t = self.count_t.saturating_add(1);
+        if self.spin > 0 && self.spin < SPIN_TICKS {
+            self.spin += 1;
+            if self.spin == SPIN_TICKS {
+                // A clear way past level, and back.
+                self.roll.hit(1_456, 3, true);
+            }
+        }
+        if self.wob > 0 {
+            self.wob = (self.wob + 1) % (WOB_TICKS + 1);
+        }
+    }
+
+    /// The bank added now (angle units): the wobble's decaying sine and
+    /// the roll's spring at SPEED FX's strength `fx`, plus the victory
+    /// roll (whole at every setting but OFF: half a roll would end
+    /// upside down).
+    pub fn bank(&self, fx: SpeedFx) -> i32 {
+        let t = i32::from(self.wob);
+        // Its sine's top (at ticks 4 and 5) lasts two ticks.
+        let wob = if self.wob > 0 {
+            i32::from(self.wob_a) * sin(((2 * t - 1) * 2_048) as u16) / ONE14
+                * (WOB_TICKS as i32 + 1 - t)
+                / WOB_TICKS as i32
+        } else {
+            0
+        };
+        // Ease in and out: (1 - cos) / 2 of a whole turn.
+        let spin = (ONE14 - cos((i32::from(self.spin) * 32_768 / SPIN_TICKS as i32) as u16)) * 2;
+        fx.of(wob + self.roll.x) + if fx == SpeedFx::Off { 0 } else { spin }
+    }
+}
+
+impl Default for Body {
+    fn default() -> Self {
+        Body::rest()
+    }
+}
+
+/// The colour of a dive cue for a let-go now: violet too early, cyan in
+/// the GOOD window, gold (blinking white) in the PERFECT one, red with
+/// no road where it lands.
+pub fn cue_colour(l: &Land, pays: bool, time: u32) -> u8 {
+    if !l.road {
+        return art::SHIELD_LOW;
+    }
+    if !pays {
+        return art::VIOLET;
+    }
+    match l.grade() {
+        DIVE_PERFECT if time & 2 != 0 => art::TEXT,
+        DIVE_PERFECT => art::GOLD,
+        DIVE_GOOD => art::SEL,
+        _ => art::VIOLET,
+    }
+}
+
 struct Ctx<'a> {
     f: &'a mut Frame,
     cam: Camera,
@@ -572,6 +999,10 @@ struct Ctx<'a> {
     /// The speed's feel, and the class's top speed (for the trails).
     fx: SpeedFx,
     top: i32,
+    /// The player's dive: its cue colour while held (0: no dive).
+    dive_c: u8,
+    /// The player's ship's squash and stretch.
+    body: &'a Body,
 }
 
 impl Ctx<'_> {
@@ -696,6 +1127,8 @@ pub fn draw(
     kind: ViewKind,
     detail: Detail,
     fx: SpeedFx,
+    cues: Cues,
+    body: &Body,
     time: u32,
     st: &mut Stats,
 ) {
@@ -728,6 +1161,20 @@ pub fn draw(
         planes,
         fx,
         top: race.class.top(),
+        dive_c: if race.ships[0].diving() {
+            cues.land
+                .map_or(art::VIOLET, |l| cue_colour(&l, cues.pays, time))
+        } else if race.ships[0].hold > 0 {
+            // A charge kept on the road, waiting for the let-go.
+            if time & 4 != 0 {
+                art::TEXT
+            } else {
+                art::VIOLET
+            }
+        } else {
+            0
+        },
+        body,
     };
     backdrop(cx.f, &cx.cam, yaw, focal, th, &mut cx.rn.stats);
     let n = tr.n() as i32;
@@ -774,6 +1221,19 @@ pub fn draw(
             }
         }
     }
+    // The dive cues on the road, each drawn in the turn of the nearest
+    // segment it covers (after all road under it).
+    let turn_of = |s: i32, r: i32| {
+        let far = (tr.index(s) as i32 - c0).rem_euclid(n);
+        let near = (tr.index(s - r * 256) as i32 - c0).rem_euclid(n);
+        if far > fw { None } else { Some(near.min(far)) }
+    };
+    let land_k = cues.land.and_then(|l| turn_of(l.s, target_r(&l)));
+    let ring_k = if cues.ring > 0 && fx != SpeedFx::Off {
+        turn_of(cues.ring_s, M * 9)
+    } else {
+        None
+    };
     let kind_at = |k: i32| tr.seg((c0 + k).rem_euclid(n) as usize).kind;
     // The road points of boundary `k` (shared by segments `k - 1` and
     // `k`): what either of them cuts its road at.
@@ -855,6 +1315,14 @@ pub fn draw(
             time,
             seg.pad,
         );
+        if land_k == Some(k)
+            && let Some(l) = cues.land
+        {
+            target(&mut cx, &l, cues.pays, time);
+        }
+        if ring_k == Some(k) {
+            shock(&mut cx, &cues, time);
+        }
         ships_on(&mut cx, race, &on, k, time, plain);
         outer_faces(&mut cx, &near, &far, seg.kind, outer, haze);
         deco(&mut cx, j, &near, haze, k, detail);
@@ -959,6 +1427,9 @@ fn segment(
         let top = if roof { (&n.tl, &f.tl) } else { (&n.wl, &f.wl) };
         if dot(n.r, n.l.c) < 0 {
             cx.poly(&[&n.l, &f.l, top.1, top.0], mat(wall, haze, 1));
+            if !roof {
+                fence(cx, n, f, -1, haze, time, j, near);
+            }
         } else {
             o.wall_l = true;
         }
@@ -969,6 +1440,9 @@ fn segment(
         let top = if roof { (&n.tr, &f.tr) } else { (&n.wr, &f.wr) };
         if dot(n.r, n.rr.c) > 0 {
             cx.poly(&[&n.rr, &f.rr, top.1, top.0], mat(wall, haze, 0));
+            if !roof {
+                fence(cx, n, f, 1, haze, time, j, near);
+            }
         } else {
             o.wall_r = true;
         }
@@ -991,6 +1465,37 @@ fn segment(
         }
     }
     o
+}
+
+/// The energy catch fence on a wall (`side` -1 left, 1 right): two
+/// glowing beams up to [`FENCE_H`], flickering down the track, and near
+/// the camera a post at each boundary. A ship above it flies out
+/// ([`crate::race::WALL_TOP`]).
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+fn fence(cx: &mut Ctx<'_>, n: &Bnd, f: &Bnd, side: i32, haze: u8, time: u32, j: usize, near: bool) {
+    let x = side * n.half;
+    let xf = side * f.half;
+    let beam = M * 12 / 100;
+    for (k, y) in [(0u32, M * 175 / 100), (1, FENCE_H)] {
+        let light = (((time >> 2) + j as u32 + k) & 1) as u8;
+        cx.poly_c(
+            &[
+                off(n, x, y - beam),
+                off(f, xf, y - beam),
+                off(f, xf, y),
+                off(n, x, y),
+            ],
+            mat(CHARGEM, haze, light),
+        );
+    }
+    if near {
+        let at = |y: i32, t: i32| lerp16(off(n, x, y), off(f, xf, y), t);
+        cx.poly_c(
+            &[at(WALL_H, 0), at(WALL_H, 1), at(FENCE_H, 1), at(FENCE_H, 0)],
+            mat(METAL, haze, 2),
+        );
+    }
 }
 
 /// Two arrows on a boost pad, flashing forwards.
@@ -1256,32 +1761,51 @@ pub fn ship_rattle(sh: &Ship, r: i32) -> i32 {
 #[inline(never)]
 fn ship(cx: &mut Ctx<'_>, sh: &Ship, time: u32, i: usize, plain: bool) {
     let (pos, rot, road) = ship_pose(cx.tr, sh, time, i);
-    // SPEED FX: the player's ship rattles (a carve, a push, past the top);
-    // the camera stays steady.
-    let (pos, rot) = if i == 0 && !plain && cx.fx != SpeedFx::Off {
+    if sh.fall > 0 && sh.out != 0 {
+        burst(cx, pos, u32::from(sh.fall), i as u32);
+        return;
+    }
+    // SPEED FX: the player's ship rattles (a carve, a push, past the top;
+    // the camera stays steady), and squashes, stretches, dips and banks
+    // with its body ([`Body`]): `d` its width, height and length in
+    // 1/256 of its own.
+    let (pos, rot, d) = if i == 0 && !plain && cx.fx != SpeedFx::Off {
         let (vs, _) = sh.v_track();
         let r = (i64::from(vs.max(0)) * 1024 / i64::from(cx.top.max(1))).min(2048) as i32;
-        let a = cx.fx.of(ship_rattle(sh, r));
-        if a > 0 {
-            let h = hash(time, 0x5A4E);
-            let j = |b: u32| ((h >> b) & 255) as i32 - 128;
-            let at = cx.tr.at(sh.s);
-            let lean = (sh.rate * 8).clamp(-2_800, 2_800);
-            let nose = (sh.vh / 3).clamp(-1_800, 1_800);
-            let rot = Mat3::rotation_fine(
-                (i32::from(at.yaw) + sh.psi + j(0) * a / 512) as u16,
-                (at.pitch + nose + j(8) * a / 384) as u16,
-                (at.bank + lean + j(16) * a / 128) as u16,
-            );
-            let d = a * M / 2_048;
-            let pos = add3(pos, rot.apply([j(24) * d / 128, (j(4) * d / 256).abs(), 0]));
-            (pos, rot)
+        let b = cx.body;
+        let fx = cx.fx;
+        let a = fx.of(ship_rattle(sh, r));
+        let a = if b.mute > 0 {
+            0
+        } else if b.duck > 0 {
+            a / 2
         } else {
-            (pos, rot)
-        }
+            a
+        };
+        let h = hash(time, 0x5A4E);
+        let j = |b: u32| ((h >> b) & 255) as i32 - 128;
+        let at = cx.tr.at(sh.s);
+        let lean = (sh.rate * 8).clamp(-2_800, 2_800);
+        let nose = (sh.vh / 3).clamp(-1_800, 1_800);
+        let rot = Mat3::rotation_fine(
+            (i32::from(at.yaw) + sh.psi + j(0) * a / 512) as u16,
+            (at.pitch + nose + j(8) * a / 384 + fx.of(b.pitch.x)) as u16,
+            (at.bank + lean + j(16) * a / 128 + b.bank(fx)) as u16,
+        );
+        let d = a * M / 2_048;
+        let pos = add3(
+            pos,
+            rot.apply([j(24) * d / 128, (j(4) * d / 256).abs() + fx.of(b.dy.x), 0]),
+        );
+        let s = |x: i32| (256 + fx.of(x) / 16).clamp(BODY_MIN, BODY_MAX);
+        let sv = b.shiver();
+        (pos, rot, [s(b.wid.x + sv), s(b.hgt.x), s(b.len.x - sv)])
     } else {
-        (pos, rot)
+        (pos, rot, [256; 3])
     };
+    // The effects' anchors stretch with the hull's length, so the trail
+    // and the sparks stay at its tail.
+    let rot_fx = rot.stretched([256, 256, d[2]]);
     // The shadow on the road, while low.
     if sh.h < HOVER * 5 && sh.fall == 0 && !plain {
         let at = cx.tr.at(sh.s);
@@ -1328,11 +1852,13 @@ fn ship(cx: &mut Ctx<'_>, sh: &Ship, time: u32, i: usize, plain: bool) {
         } + flick;
         let tc = cx
             .cam
-            .to_cam(add3(pos, rot.apply([0, 0, -M * 17 / 10 - len])));
-        let root = add3(pos, rot.apply([0, 0, -M * 16 / 10]));
+            .to_cam(add3(pos, rot_fx.apply([0, 0, -M * 17 / 10 - len])));
+        let root = add3(pos, rot_fx.apply([0, 0, -M * 16 / 10]));
         let rc = cx.cam.to_cam([root[0], root[1] + M / 3, root[2]]);
         let w = M / 3;
-        let c = if sh.sling > 0 && cx.fx != SpeedFx::Off {
+        let c = if i == 0 && cx.dive_c != 0 {
+            cx.dive_c
+        } else if sh.sling > 0 && cx.fx != SpeedFx::Off {
             art::chain_colour(sh.chain.max(1), time)
         } else if hot {
             ENGINE_HOT
@@ -1348,16 +1874,19 @@ fn ship(cx: &mut Ctx<'_>, sh: &Ship, time: u32, i: usize, plain: bool) {
     // sparks flying off the skids while carving.
     if i == 0 && !plain && cx.fx != SpeedFx::Off {
         if fire {
-            embers(cx, sh, pos, rot, time, r);
+            embers(cx, sh, pos, rot_fx, time, r);
         }
         if sh.carve != 0 {
-            skid_sparks(cx, sh, pos, rot, time);
+            skid_sparks(cx, sh, pos, rot_fx, time);
+        }
+        if cx.dive_c != 0 {
+            dive_wind(cx, sh, pos, road, time);
         }
     }
     // The sparks at every distance (a plain far ship too): a rival's
     // carve must show from afar.
     if sh.carve != 0 {
-        sparks(cx, sh, pos, rot, time);
+        sparks(cx, sh, pos, rot_fx, time);
     }
     let look = Steps {
         base: [
@@ -1380,8 +1909,16 @@ fn ship(cx: &mut Ctx<'_>, sh: &Ship, time: u32, i: usize, plain: bool) {
         scale: 256,
         swap: (0, 0),
     };
-    cx.rn
-        .draw_in(cx.f, &cx.view, &cx.planes, &cx.cam, &look, &ship, M * 400);
+    cx.rn.draw_in_stretched(
+        cx.f,
+        &cx.view,
+        &cx.planes,
+        &cx.cam,
+        &look,
+        &ship,
+        M * 400,
+        d,
+    );
 }
 
 /// The carve's sparks: thrown from under the back of the hull at both
@@ -1449,6 +1986,151 @@ fn speck(cx: &mut Ctx<'_>, p: [i32; 3], w: i32, c: u8) {
         ],
         c,
     );
+}
+
+/// The outer ring's radius of a dive target (world units): it closes on
+/// the inner ring ([`RING_IN`]) as the let-go's last tick nears, a
+/// quarter metre a tick.
+fn target_r(l: &Land) -> i32 {
+    RING_IN + i32::from(l.k.saturating_sub(1).min(20)) * M / 4
+}
+
+/// A flat ring on the road at `s`, `x` (fine units): radius `r`, width
+/// `w`, `lift` above the road (world units), in eight pieces.
+#[inline(never)]
+fn road_ring(cx: &mut Ctx<'_>, s: i32, x: i32, r: i32, w: i32, lift: i32, c: u8) {
+    let at = cx.tr.at(s);
+    let m = Mat3::rotation_fine(at.yaw, at.pitch as u16, at.bank as u16);
+    let xw = x / 256;
+    let mut pts = [[[0i32; 3]; 2]; 9];
+    for (j, p) in pts.iter_mut().enumerate() {
+        let a = (j as u16).wrapping_mul(8192);
+        let (cs, sn) = (cos(a), sin(a));
+        for (k, rr) in [r, r + w].into_iter().enumerate() {
+            p[k] = cx.cam.to_cam(add3(
+                at.p,
+                m.apply([xw + rr * cs / ONE14, lift, rr * sn / ONE14]),
+            ));
+        }
+    }
+    for j in 0..8 {
+        cx.poly_c(&[pts[j][0], pts[j][1], pts[j + 1][1], pts[j + 1][0]], c);
+    }
+}
+
+/// The dive target where the player's flight comes down: a gold inner
+/// ring, and an outer one that closes on it, coloured by what a let-go
+/// now would earn ([`cue_colour`]); both red with no road there.
+#[inline(never)]
+fn target(cx: &mut Ctx<'_>, l: &Land, pays: bool, time: u32) {
+    let c = cue_colour(l, pays, time);
+    let inner = if l.road { art::GOLD } else { art::SHIELD_LOW };
+    road_ring(cx, l.s, l.x, RING_IN - M / 4, M / 4, M / 8, inner);
+    road_ring(cx, l.s, l.x, target_r(l), M / 3, M / 8, c);
+}
+
+/// A paid dive landing: a shock ring running out over the road, and
+/// sparks thrown up (a big flight's ring wider, with more sparks).
+#[inline(never)]
+fn shock(cx: &mut Ctx<'_>, q: &Cues, time: u32) {
+    let age = i32::from(RING_TICKS - q.ring);
+    let reach = if q.ring_big { M * 9 } else { M * 6 };
+    let r = M + age * reach / i32::from(RING_TICKS);
+    let w = (M / 2 - age * M / 64).max(M / 8);
+    let c = if age > 16 && time & 2 != 0 {
+        art::TEXT
+    } else {
+        q.ring_c
+    };
+    road_ring(cx, q.ring_s, q.ring_x, r, w, M / 8, c);
+    if age > 14 {
+        return;
+    }
+    let base = world_at(cx.tr, q.ring_s, q.ring_x, 0);
+    let n = if q.ring_big { 16 } else { 10 };
+    for k in 0..n {
+        let h = hash(k, 0xD1F3 + q.ring_s as u32);
+        let j = |b: u32| ((h >> b) & 255) as i32 - 128;
+        let p = [
+            base[0] + j(0) * M * age / 512,
+            base[1] + (j(8).abs() + 64) * M * age / 768 - age * age * M / 120,
+            base[2] + j(16) * M * age / 512,
+        ];
+        let c = if k % 3 == 0 { art::TEXT } else { q.ring_c };
+        speck(cx, p, M * 3 / 10, c);
+    }
+}
+
+/// The player's dive: streaks of wind rushing up past the ship, longer
+/// the faster it falls, in the dive cue's colour.
+#[inline(never)]
+fn dive_wind(cx: &mut Ctx<'_>, sh: &Ship, pos: [i32; 3], road: Mat3, time: u32) {
+    let fall = (-sh.vh).max(0);
+    let len = M + (i64::from(fall) * i64::from(M) * 3 / i64::from(FM)) as i32;
+    for k in 0..10u32 {
+        let h = hash(k, 0xD17E);
+        let j = |b: u32| ((h >> b) & 255) as i32 - 128;
+        let mut dx = j(0) * M * 2 / 128;
+        dx += if dx < 0 { -M } else { M };
+        let dz = j(8) * M * 3 / 128;
+        let ph = ((time + (h >> 16)) % 12) as i32;
+        let dy = -M * 3 + ph * M / 2;
+        let a = cx.cam.to_cam(add3(pos, road.apply([dx, dy, dz])));
+        let b = cx.cam.to_cam(add3(pos, road.apply([dx, dy + len, dz])));
+        if a[2] < M / 2 || b[2] < M / 2 {
+            continue;
+        }
+        let w = (a[2] / FOCAL).max(1);
+        let c = if k % 3 == 0 { art::TEXT } else { cx.dive_c };
+        cx.poly_c(
+            &[
+                [a[0] - w, a[1], a[2]],
+                [a[0] + w, a[1], a[2]],
+                [b[0] + w, b[1], b[2]],
+                [b[0] - w, b[1], b[2]],
+            ],
+            c,
+        );
+    }
+}
+
+/// A ship flown out over the fence explodes: a flash, then pieces flying
+/// out and falling, in the fire's colours. `age` is the fall's tick
+/// (1..=30, the ship is hidden after); keyed on the ship alone, so it
+/// needs no state.
+#[inline(never)]
+fn burst(cx: &mut Ctx<'_>, pos: [i32; 3], age: u32, seed: u32) {
+    const FIRE: [u8; 4] = [art::TEXT, art::GOLD, art::BOOST_UI, art::SHIELD_LOW];
+    let a = age as i32;
+    if a <= 8 {
+        // The flash: a big diamond, shrinking.
+        let q = cx.cam.to_cam(pos);
+        if q[2] > M {
+            let w = M * (16 - a) / 6;
+            let c = FIRE[((age >> 1) as usize).min(3)];
+            cx.poly_c(
+                &[
+                    [q[0] - w, q[1], q[2]],
+                    [q[0], q[1] - w, q[2]],
+                    [q[0] + w, q[1], q[2]],
+                    [q[0], q[1] + w, q[2]],
+                ],
+                c,
+            );
+        }
+    }
+    for k in 0..14u32 {
+        let h = hash(seed * 31 + k, 0xB005);
+        let j = |b: u32| ((h >> b) & 255) as i32 - 128;
+        let v = M / 5 + (j(24).abs() * M / 640);
+        let p = [
+            pos[0] + j(0) * v * a / 128,
+            pos[1] + (j(8).abs() * v / 128) * a - a * a * M / 160,
+            pos[2] + j(16) * v * a / 128,
+        ];
+        let c = FIRE[((k as usize) + (age as usize >> 2)).min(15) & 3];
+        speck(cx, p, M * 4 / 10 - a * M / 100, c);
+    }
 }
 
 /// SPEED FX: embers streaming back from the engine, in the ship's own

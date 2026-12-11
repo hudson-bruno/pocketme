@@ -463,8 +463,7 @@ fn the_pad_changes_the_step_in_a_game() {
     assert!(!sim.console.game().paused());
     // The step stays after the game.
     sim.tap_button(HOME);
-    sim.tap_button(DOWN);
-    sim.tap_button(DOWN);
+    sim.down_to_quit();
     sim.tap_button(SOUTH);
     assert_eq!(sim.console.page(), Page::Home);
     sim.idle(10);
@@ -501,8 +500,7 @@ fn the_home_menu_is_closed_in_a_game_and_after_it() {
     sim.tap_button(HOME);
     assert!(sim.console.game().paused());
     assert!(!sim.console.menu_open(), "the game has its own menu");
-    sim.tap_button(DOWN);
-    sim.tap_button(DOWN);
+    sim.down_to_quit();
     sim.tap_button(SOUTH);
     assert_eq!(sim.console.page(), Page::Home);
     assert!(!sim.console.menu_open());

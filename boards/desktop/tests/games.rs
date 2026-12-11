@@ -132,8 +132,10 @@ impl Sim {
     fn leave(&mut self) {
         self.tap(HOME);
         assert!(self.console.game().paused());
-        self.tap(DOWN);
-        self.tap(DOWN); // past BRIGHTNESS to BACK TO HOME
+        // Past BRIGHTNESS (and VOLUME with `sound`) to BACK TO HOME.
+        for _ in 1..console_core::pause::GAME_ITEMS.len() {
+            self.tap(DOWN);
+        }
         self.tap(SOUTH);
         assert_eq!(self.console.page(), Page::Home);
     }
@@ -761,6 +763,17 @@ fn scripted_play_is_the_same_every_run() {
         156 press plus
         157 release plus
     ";
+    // With `sound` the pause menu has VOLUME too: one more Down to
+    // BACK TO HOME (at frame 94, free in the script).
+    let text = if cfg!(feature = "sound") {
+        text.replace(
+            "95 press down",
+            "94 press down\n94 release down\n95 press down",
+        )
+    } else {
+        text.to_string()
+    };
+    let text = text.as_str();
     let run = |text: &str| {
         let mut console = Box::new(Console::new());
         // Not about the boot: no boot animation (feature `boot-gather`).

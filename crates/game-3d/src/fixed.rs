@@ -238,3 +238,31 @@ pub const fn isqrt(n: u64) -> u64 {
     }
     x
 }
+
+// ---- Stretching ----------------------------------------------------------------
+//
+// After everything else in this file, so that the panic places (file and
+// line) of the code above stay where they were: games that never stretch
+// build byte for byte as before.
+
+impl Mat3 {
+    /// Column `c` times `d[c] / 256` (256 is 1.0; checked sums): the
+    /// product `self * diag(d)`, which stretches a model along its own
+    /// right (0), up (1) and forward (2) before turning it. Not
+    /// [`Mat3::scaled`], which is one size for all three.
+    #[inline(always)]
+    pub fn stretched(&self, d: [i32; 3]) -> Mat3 {
+        self.stretched_with::<Checked>(d)
+    }
+
+    /// Column `c` times `d[c] / 256`, with the sums `S`.
+    pub fn stretched_with<S: Sums>(&self, d: [i32; 3]) -> Mat3 {
+        let mut m = self.0;
+        for row in m.iter_mut() {
+            for (v, &k) in row.iter_mut().zip(d.iter()) {
+                *v = S::mul(*v, k) / 256;
+            }
+        }
+        Mat3(m)
+    }
+}

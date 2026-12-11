@@ -36,8 +36,10 @@ board. Say when to come back.
 | `notify` | the queue of short messages that slide in and out |
 | `game` | a running game: calls it, its rate, its requests, its log, the picture under the overlays |
 | `gamein` | the pad, stick, triggers, touch and motion turned into the game's `Input` |
-| `pause` | the console menu: over a game RESUME, BRIGHTNESS, BACK TO HOME; on the home screen BRIGHTNESS, CLOSE (with `boot-gather` also BOOT ANIM) |
+| `pause` | the console menu: over a game RESUME, BRIGHTNESS, BACK TO HOME; on the home screen BRIGHTNESS, CLOSE (with `boot-gather` also BOOT ANIM); with `sound` a VOLUME line right under BRIGHTNESS in each |
 | `gfx` | small drawing helpers, fixed-size text, the pixel art |
+| `settings` | feature `settings` only: the settings app. Its SETTINGS page has BRIGHTNESS, VOLUME (with `sound`: the same speaker, bars, keys and touches as the menu line), BOOT ANIMATION (with `boot-gather`) and ABOUT; GAMEPADS pairs and forgets Player 1's pad |
+| `sound` | feature `sound` only: the game's synthesiser and the console's own sounds at the player's volume (see "Sound") |
 
 ## What it does
 
@@ -70,8 +72,8 @@ board. Say when to come back.
   the button hints, and a gear at the right end (gold while the menu
   is open).
 - **Menu on the home screen**: Home on the pad, or a tap on the gear,
-  opens a small box: BRIGHTNESS and CLOSE (and BOOT ANIM with
-  `boot-gather`). B, Home, CLOSE or a touch on
+  opens a small box: BRIGHTNESS and CLOSE (and VOLUME under
+  BRIGHTNESS with `sound`, BOOT ANIM with `boot-gather`). B, Home, CLOSE or a touch on
   the gear close it. While it shows, the row does not move and no game
   starts. Notifications still come on top of it.
 - **Brightness**: five steps, never off, the brightest the default
@@ -87,6 +89,18 @@ board. Say when to come back.
   `Console::set_brightness` before the first step, and saves when
   `Console::take_settings_changed` is true (once per change by the
   player).
+- **Volume** (the line only with `sound`; see "Sound" below): six
+  steps, 0 (off) to 5 (full), 4 the default (`theme::VOLUME_MAX`,
+  `VOLUME_DEFAULT`, kept in step by hand with settings-store's). The
+  VOLUME line shows a speaker (crossed out at 0) and five bars. Left and
+  Right change the step; OK goes one step up, and from full to off; a
+  touch on a bar sets that step, a finger sliding on the bars follows;
+  a touch on the speaker mutes, and a second touch brings back the step
+  it had (4 when it had none). A board gives the saved step with
+  `Console::set_volume` before the first step (not a player change)
+  and reads it with `Console::volume`; a player's change logs
+  `console: volume N` and sets `take_settings_changed`. The value
+  exists without `sound` too (saved and given back unchanged).
 - **Notifications**: slide down from the top (0.2 s), stay 2.5 s, slide
   back up. Up to 4 wait in a queue. Used for: pad connected, pad
   disconnected (pad 1 says `PAD CONNECTED` / `PAD DISCONNECTED` as
@@ -116,8 +130,8 @@ The contract is `crates/game-api`; games are written with
   hints and colour settings are kept but change nothing yet);
 - prints the game's log lines as `game: ...`;
 - Home, or the board's BOOT button, opens the pause menu over the
-  game: RESUME (also B or Home again), BRIGHTNESS (see above) or BACK
-  TO HOME (calls the game's `exit`). RESUME is chosen when it opens, so
+  game: RESUME (also B or Home again), BRIGHTNESS (see above), VOLUME
+  (with `sound`, see above) or BACK TO HOME (calls the game's `exit`). RESUME is chosen when it opens, so
   BOOT alone opens and resumes, as before; BOOT and a touch on the bars
   change the brightness. Time stops while paused. The picture under the
   menu is put back on resume. The menu has no title any more: with the
@@ -285,6 +299,7 @@ yet; more pictures or a longer list could go there later).
 | right face button | back (not used yet) |
 | Home | opens the console menu (over a game: the pause menu); it no longer goes to the first game |
 | Left / right on BRIGHTNESS | one step dimmer / brighter |
+| Left / right on VOLUME (with `sound`) | one step quieter / louder |
 | tap | choose a tile; tap the chosen one to start. A tap counts when the finger lifts (believed one frame late, `theme::TOUCH_GRACE`), if it moved less than 4 picture pixels (`theme::DRAG_START`) and was held at most 0.5 s (`theme::TAP_MAX_US`); a tile is started only if it was already chosen when the finger went down |
 | long press (over 0.5 s) on a tile or the gear | nothing (not a tap) |
 | drag on the row | scrolls the row; let go: it glides to rest (a flick goes further) |
@@ -553,7 +568,9 @@ things.
   writes it as its title. The font is console-video's (`glyph_for`).
   Names of 1 to 16 letters fit and finish in time (unit test).
 - **Chime.** `gather::CHIME_MS` (1,880 ms of the animation's time) is
-  the moment the gleam starts, for a sound later. No sound is played.
+  the moment the gleam starts. With `sound` the console plays its chime
+  then (once; at the end instead when the animation is skipped or
+  SHORT starts past it; never with OFF).
 - **Colours.** The animation sets its own 256 colours
   (`gather::PALETTE`) on its first frame. At the switch to home the
   colours change through `Video::recolour_unseen`: none of the changed
@@ -573,6 +590,51 @@ things.
   `tests/golden.rs` with the feature checks that home and everything
   after it match the stored pictures exactly and stores the boot's own
   pictures in `tests/data/golden_gather.txt`.
+
+## Sound (feature `sound`, off by default)
+
+`src/sound.rs` (`GameSound`) holds the running game's synthesiser
+(crate console-sound) and the console's own short sounds, mixes them,
+sets the mix to the player's volume and hands it to the board's
+`Audio`. A game hands over its bank and writes commands each call
+(`game_api::sound`); the pause menu fades the game's sound out and
+freezes it, resume fades it back in, a game that ends fades out.
+
+- **Volume gain.** `sound::VOLUME_GAIN` = 0, 18, 56, 109, 176, 256
+  (Q8): even steps of loudness, after Stevens' power law (loudness grows
+  about as the sound pressure to the power 0.6), so step `k` has the
+  size `(k / 5)^(1/0.6)` of full (-23, -13, -7.4, -3.2, 0 dB). It is
+  applied to the whole mix after the game's fade, so a change is heard at
+  once, also with the pause menu over a game.
+- **The console's own sounds** (`sound::Cue`, played by console-sound's
+  `Blip`, one short note list at a time; a new one fades the old one out
+  in 16 samples): a selection that moves (a high tick, 28 ms), a value
+  on a row of bars (a note that rises with the step), something that
+  opens or is confirmed (two notes up), closes (two notes down), a game
+  that starts (a rising sweep with a bell), a notice as it starts to
+  show (green and gold: two notes up; orange: two notes down, softer
+  wave), and the GATHER chime (four notes up and a long bell, about
+  0.6 s). All are 30 to 120 ms except the chime, and quieter than a
+  game's own sound. They play with no game too (home, the settings
+  app). At volume 0 none is started at all. Nothing plays without a
+  change: no input and no notice, no samples.
+- **Samples.** One output clock runs with the console's clock; each
+  step makes the samples up to `game_api::sound::LEAD` past now. When
+  nothing sounds no samples are made at all.
+- **Memory.** `GameSound` 25,096 bytes on the PC (the synthesiser with
+  its echo, the 4 KB bank, the commands, the blip). `Run` keeps one more
+  menu line under the pause menu (80 x 48 instead of 80 x 36, +960
+  bytes: 6,704). `Console` 71,280 bytes on the PC with `sound` (45,224
+  without; the volume and the speaker's step to come back to fit in its
+  padding).
+- **Tests.** `tests/sound.rs`: a game's bank and sound, the pause fade,
+  a broken bank, a full board buffer; the console's own sounds (a move
+  is short and then silent, the menu opening and closing, a notice once,
+  the chime once and never with OFF), nothing without input, volume 0
+  silent for the console and for a game, louder steps louder, the
+  VOLUME line in the game menu, the speaker's mute and unmute. The
+  settings goldens with `sound` are `tests/data/golden_settings_sound.txt`
+  and `golden_settings_gather_sound.txt`.
 
 ## Rules
 

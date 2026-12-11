@@ -1,0 +1,15 @@
+[package]
+name        = "console-sound"
+description = "The console's synthesiser: a game's sound bank and sound commands in, 16-bit samples out. No std, no heap, no floating point."
+version     = "0.1.0"
+edition     = "2024"
+license     = "MIT"
+publish     = false
+
+[dependencies]
+game-api = { path = "../game-api" }
+
+
+[dev-dependencies]
+# Builds test banks the way a game does.
+game-kit = { path = "../game-kit" }

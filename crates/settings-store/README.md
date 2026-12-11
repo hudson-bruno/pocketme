@@ -1,8 +1,9 @@
 # settings-store
 
 The console's settings in flash. Today that is the brightness step
-(0 to 4) and the boot animation choice (FULL, SHORT, OFF). There is
-room for five more one-byte values.
+(0 to 4), the boot animation choice (FULL, SHORT, OFF) and the sound
+volume (0 off to 5 full, 4 when nothing is stored). There is room for
+four more one-byte values.
 
 No `std`, no heap, no `unsafe`. It only calls board-api's `Store`
 trait, so the same code runs on the chip and in the PC tests.
@@ -33,12 +34,17 @@ Two sectors of 4 KB each (8 KB). Each sector has 256 slots of 16 bytes.
         skipped, but their numbers and slots count.
 5..12   seven one-byte values; 0xFF = not set (the default).
         5: brightness step. 6: boot animation (0 FULL, 1 SHORT,
-        2 OFF). 7..12: not used yet, kept as they are.
+        2 OFF). 7: sound volume (0 off .. 5 full). 8..12: not used
+        yet, kept as they are.
 12..16  CRC-32 of bytes 0..12, xor 0x5E771A65
 ```
 
 The newest record (the highest number with a good check) is the
-value. A brightness above 4 reads as 4.
+value. A brightness above 4 reads as 4. A blank (0xFF) or unknown
+boot animation reads as FULL; a blank volume, or one above 5
+(`VOLUME_MAX`), reads as 4 (`VOLUME_DEFAULT`). `with_boot_anim` and
+`with_volume` leave a blank byte blank when the value chosen is the one
+it already reads as, so choosing the default writes no record.
 
 ## The rules
 

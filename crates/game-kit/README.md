@@ -66,6 +66,21 @@ game_kit::game!(Hello);
     formatting code: about 0.4 to 2 KB of chip code; every game uses
     `log` and `log_line` instead). One line each; cut when the call's
     buffer (256 bytes) is full, in the middle of a number too.
+  - Sound (contract version 4; `src/sound.rs`): `sound()` gives this
+    call's `Sound`. `bank(bytes)` hands the console the game's sound
+    bank (call it in every `update`: it copies only when the console
+    does not hold a bank of that length); `bank_switch(bytes)` hands
+    over another bank even of the same length, for a game with two
+    (everything the old one played stops). Then `sfx`, `sfx_on`,
+    `tone`, `pitch`, `volume`, `cutoff`, `stop`, `cut`, `music`,
+    `music_stop`, `music_volume`, `at_us` and `cmd`; each returns
+    whether it fitted in this call's list (16 commands in
+    console-core). `on()` says whether the console plays sound at all,
+    `music_pos()` where the song is. With a console that makes no sound
+    (or a version 3 one) nothing fits and nothing happens.
+  - `sound::BankMaker` builds a bank while compiling (`const fn`):
+    `inst(Instrument)`, `sfx(&[Step])`, `song(&Song)` (patterns written
+    as note names, `"C4 . E4 G4"`), then `bytes()` into a `static`.
 - Re-exports: `Frame`, `Sprite`, `rgb565`, `text_width`, `W`, `H`,
   `FONT_H`, `LINE_H`, `CLEAR`, `PLAYERS`, `button`, `rate`, `mode`, `hint`,
   `colour`, `answer`, `motion_units`, `STICK_MAX`, `TRIGGER_MAX`, and
@@ -119,3 +134,9 @@ cargo test                        # in this folder
 as a console would: drawing, palette, log, input, four players each
 reading only its own pad, motion on and off,
 done, exit, panic, video requests, and older and newer console tables.
+
+The stand-in console for a game's own tests (`testing.rs`, feature
+`testing`, PC only) also takes sound like console-core: 16 commands a
+call and a 4 KB bank. `heard()` lists every command with its call and
+game time, `clear_heard()` forgets them, `sound_bank()` is the bank it
+took, `banks_handed()` how many times one was handed over.

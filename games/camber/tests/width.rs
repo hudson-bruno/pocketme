@@ -38,8 +38,8 @@ fn run(track: u8, seed: u32, late: bool) -> (Count, Count) {
             match e {
                 Ev::Wall { ship: 0 } => me.walls += 1,
                 Ev::Wall { .. } => rivals.walls += 1,
-                Ev::Fell { ship: 0 } => me.falls += 1,
-                Ev::Fell { .. } => rivals.falls += 1,
+                Ev::Fell { ship: 0 } | Ev::Out { ship: 0 } => me.falls += 1,
+                Ev::Fell { .. } | Ev::Out { .. } => rivals.falls += 1,
                 _ => {}
             }
         }

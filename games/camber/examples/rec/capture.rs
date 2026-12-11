@@ -402,7 +402,7 @@ pub fn replay(r: &Recording, mut each: impl FnMut(&Race)) -> (Race, Replayed) {
                     out.place = place;
                     out.laps.push(time - out.laps.iter().sum::<u32>());
                 }
-                Ev::Fell { ship: 0 } => out.falls += 1,
+                Ev::Fell { ship: 0 } | Ev::Out { ship: 0 } => out.falls += 1,
                 _ => {}
             }
         }

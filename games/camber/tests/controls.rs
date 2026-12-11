@@ -5,7 +5,7 @@
 mod common;
 
 use camber::app::{
-    Backdrop, COL_W, END_Y, Keys, LINE, Log, MAIN_LINES, OPT_LINES, PAUSE_BOX, PAUSE_LINES,
+    Audio, Backdrop, COL_W, END_Y, Keys, LINE, Log, MAIN_LINES, OPT_LINES, PAUSE_BOX, PAUSE_LINES,
     PAUSE_Y, Page, ROW, ROWS_Y, Scene, control, line_at, row_at,
 };
 use camber::race::{Carve, CatchUp, Class, LAPS, Mode, Phase};
@@ -183,6 +183,16 @@ fn the_title_menu_works_by_keys() {
     assert!(d.app.opts.map);
     d.tap(button::A);
     assert!(!d.app.opts.map);
+    // AUDIO: ALL unless picked less; it goes round.
+    d.tap(button::DOWN);
+    assert_eq!(d.app.opts.audio, Audio::All);
+    d.tap(button::RIGHT);
+    assert_eq!(d.app.opts.audio, Audio::Fx);
+    d.tap(button::LEFT);
+    d.tap(button::LEFT);
+    assert_eq!(d.app.opts.audio, Audio::Off);
+    d.tap(button::A);
+    assert_eq!(d.app.opts.audio, Audio::All);
     // BACK, then round: DOWN from BACK is DETAIL, UP from DETAIL is BACK.
     d.tap(button::DOWN);
     assert_eq!(d.app.sel, OPT_LINES - 1);
@@ -273,8 +283,10 @@ fn the_title_menu_works_by_touch() {
     assert_eq!(d.app.opts.fx, SpeedFx::Off);
     tap_at(&mut d, COL_X, opt_y(6));
     assert!(!d.app.opts.map);
-    assert_eq!(d.app.page, Page::Options);
     tap_at(&mut d, COL_X, opt_y(7));
+    assert_eq!(d.app.opts.audio, Audio::Fx);
+    assert_eq!(d.app.page, Page::Options);
+    tap_at(&mut d, COL_X, opt_y(8));
     assert_eq!(d.app.page, Page::Main);
     // A tap on PLAY starts; a tap on LEAVE would end the game.
     tap_at(&mut d, COL_X, row_y(0));

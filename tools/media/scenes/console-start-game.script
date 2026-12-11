@@ -18,11 +18,14 @@
 # 120: Home opens the console's pause menu over the game (RESUME chosen)
 120 press home
 121 release home
-# 140, 152: down twice, to BACK TO HOME
+# 140, 152, 162: down three times (past BRIGHTNESS and VOLUME), to
+#     BACK TO HOME
 140 press down
 141 release down
 152 press down
 153 release down
+162 press down
+163 release down
 # 170: OK: the game ends and the home screen is back, KESTREL still chosen
 170 press south
 171 release south

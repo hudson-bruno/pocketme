@@ -367,6 +367,7 @@ struct Trouble {
 fn over_every_track_class_and_grid_no_rival_sticks_rides_a_wall_or_leaves_the_road() {
     let mut worst = Trouble::default();
     let mut falls = 0u32;
+    let mut outs = 0u32;
     for track in 0..TRACKS.len() as u8 {
         let tr = &TRACKS[usize::from(track)];
         let len = tr.len();
@@ -385,6 +386,11 @@ fn over_every_track_class_and_grid_no_rival_sticks_rides_a_wall_or_leaves_the_ro
                             {
                                 t.fell += 1;
                             }
+                            if let Ev::Out { ship } = e
+                                && ship > 0
+                            {
+                                outs += 1;
+                            }
                         }
                         let k = (r.tick % 60) as usize;
                         for i in 1..SHIPS {
@@ -393,7 +399,14 @@ fn over_every_track_class_and_grid_no_rival_sticks_rides_a_wall_or_leaves_the_ro
                             let p = sh.prog(len);
                             let gone = p - back[i][k];
                             back[i][k] = p;
-                            if racing && sh.fall == 0 && r.tick > 180 + 60 && gone < i64::from(FM) {
+                            // A ship just put back after a fall or a fly-out
+                            // (its ghost time) starts again from slow.
+                            if racing
+                                && sh.fall == 0
+                                && sh.ghost == 0
+                                && r.tick > 180 + 60
+                                && gone < i64::from(FM)
+                            {
                                 slow[i] += 1;
                             } else {
                                 slow[i] = 0;
@@ -401,7 +414,9 @@ fn over_every_track_class_and_grid_no_rival_sticks_rides_a_wall_or_leaves_the_ro
                             t.stuck = t.stuck.max(slow[i]);
                             let half = r.tr().at(sh.s).half * 256;
                             let lim = (half - SHIP_HW).max(0);
-                            if racing && sh.x.abs() >= lim {
+                            // A ship flown out over the fence is past the
+                            // line until it explodes: not held by a wall.
+                            if racing && sh.x.abs() >= lim && sh.out == 0 {
                                 held[i] += 1;
                             } else {
                                 held[i] = 0;
@@ -424,11 +439,14 @@ fn over_every_track_class_and_grid_no_rival_sticks_rides_a_wall_or_leaves_the_ro
             }
         }
     }
-    eprintln!("worst: {worst:?}, falls {falls}");
+    eprintln!("worst: {worst:?}, falls {falls}, flown out {outs}");
     // GLACIER's jump: before the rebuild the rivals fell into its gap 82
     // times in the 63 races with the catch-up OFF (79 of them STEADY;
     // measured on the PC, 2026-11-22); now 8 in these 126.
     assert!(falls <= 16, "{falls} falls");
+    // Over the catch fence (WILD rivals' dives off GLACIER's jump): 17
+    // in these 126 races (measured on the PC, 2026-12-12).
+    assert!(outs <= 24, "{outs} fly-outs");
 }
 
 /// The time of one race tick on the PC (release build): every track and

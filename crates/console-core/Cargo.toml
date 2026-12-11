@@ -12,7 +12,9 @@ publish     = false
 bt-classic = ["board-api/bt-classic"]
 passby     = ["board-api/passby"]
 gps        = ["board-api/gps"]
-sound      = ["board-api/sound"]
+# Sound: the running game's synthesiser (src/sound.rs, the crate
+# console-sound) feeding the board's `Audio`. Off by default.
+sound      = ["board-api/sound", "dep:console-sound"]
 # The renderer's two pictures swap roles at each present, so a board can
 # send one on its second core while the console draws the other
 # (crates/console-video/README.md, "Swap: two cores, two pictures"). Adds
@@ -40,6 +42,7 @@ board-api     = { path = "../board-api" }
 console-video = { path = "../console-video" }
 # The contract with games (plain `core`, no dependencies).
 game-api      = { path = "../game-api" }
+console-sound = { path = "../console-sound", optional = true }
 
 [dev-dependencies]
 board-api = { path = "../board-api", features = ["testing"] }

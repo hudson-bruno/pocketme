@@ -155,7 +155,8 @@ fn settings_keep_their_values_across_options_and_back() {
         opt_row(5),
         opt_row(5), // SPEED FX
         opt_row(6), // MAP
-        opt_row(7), // BACK
+        opt_row(7), // AUDIO
+        opt_row(8), // BACK
     ]
     .concat()
     {
@@ -168,12 +169,12 @@ fn settings_keep_their_values_across_options_and_back() {
     assert!(!taps.fast);
     assert_eq!(taps.backdrop, Backdrop::Ship);
     assert_eq!(taps.fx, SpeedFx::Light);
-    for s in [tap_row(4), opt_row(7)].concat() {
+    for s in [tap_row(4), opt_row(8)].concat() {
         play(&mut t, s);
     }
     assert_eq!(t.app.opts, taps);
     // Back to RACE by a tap: the made-up race of the same track.
-    for s in [tap_row(4), opt_row(4), opt_row(7)].concat() {
+    for s in [tap_row(4), opt_row(4), opt_row(8)].concat() {
         play(&mut t, s);
     }
     assert_eq!(t.app.opts.backdrop, Backdrop::Race);

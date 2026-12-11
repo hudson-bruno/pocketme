@@ -9,6 +9,7 @@ members = [
     "boards/desktop",
     "crates/board-api",
     "crates/console-core",
+    "crates/console-sound",
     "crates/console-video",
     "crates/game-3d",
     "crates/game-api",

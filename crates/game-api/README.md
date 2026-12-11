@@ -1,6 +1,6 @@
 # game-api
 
-The contract between the console and a game, version 3. Both sides are
+The contract between the console and a game, version 4. Both sides are
 built against this crate, and they talk only through its tables. No
 dependencies: plain `core`, so the console (chip and PC), every game,
 and the PC tool that packs game files agree byte for byte.
@@ -14,6 +14,9 @@ Version 2 started from the loader experiment
 the memory slots (`file.rs`) are copied from it unchanged, except that a
 file must now say version 2 or later. Version 3 (2026-11-18) changed
 `Input` to carry four players, so it also needs version 3 or later now.
+Version 4 (2026-12-11) grew `GameFrame` at its end with sound (see
+"Sound, version 4"); version 3 games still run, silent, and a version 4
+game runs on a version 3 console, silent too.
 
 ## The tables
 
@@ -21,7 +24,7 @@ file must now say version 2 or later. Version 3 (2026-11-18) changed
 |---|---|---|---|
 | `ConsoleApi` | console | given once, at the entry call | `abort(code, detail)` |
 | `GameCallbacks` | game (a `static`) | returned by the entry function | `update(frame)`, `exit(frame, reason)` |
-| `GameFrame` | console (on its stack) | one per call | pointers to the picture, the palette, the input, a log buffer; time, frame number, events; what is offered and in use; the game's wishes |
+| `GameFrame` | console (on its stack) | one per call | pointers to the picture, the palette, the input, a log buffer; time, frame number, events; what is offered and in use; the game's wishes; from version 4 a list for sound commands and a buffer for the sound bank |
 | `Input` | console (on its stack) | one per call | touch, then 4 × `PlayerInput`: 12 buttons, 2 sticks, 2 triggers, motion per player |
 
 `GameEntry` is `unsafe extern "C" fn(*const ConsoleApi) -> *const
@@ -50,7 +53,7 @@ function pointer, so the table's bytes did not change. The chip game
 files built before and after this change are the same, byte for byte.
 
 Sizes: `ConsoleApi` 12 bytes on the chip (16 on the PC),
-`GameCallbacks` 16 (24), `GameFrame` 104 (120), `Input` 176 (176),
+`GameCallbacks` 16 (24), `GameFrame` 128 (152; 104 and 120 in version 3), `Input` 176 (176),
 `PlayerInput` 40 (40). The layout is checked while compiling, for both
 pointer sizes.
 
@@ -108,7 +111,8 @@ contract, and no game was written against it. Version 2 was the
 one-player contract; version 3 put the four players in the middle of
 `Input`, which breaks "only grow at the end" once, so every game was
 rebuilt and `MIN_GAME_VERSION` is 3. From version 3 on, "only grow at
-the end" is the rule again.
+the end" is the rule again: version 4 added the sound fields after
+`spare`, so `MIN_GAME_VERSION` stays 3.
 
 **The console calls the game, never the other way round** (except
 `abort`). The game does one frame's work in `update` and returns. It
@@ -216,16 +220,61 @@ ending in `\n` and puts the count in `log_len`. The console prints them
 after the call, starting with `game: `. ASCII only; anything else shows
 as `?`.
 
+### Sound, version 4
+
+A game never makes samples. The console has a synthesiser
+(`crates/console-sound`) and a music player; the game hands it two
+things (`sound.rs` has the whole format):
+
+- **Its sound bank, once**: instruments, sound effects (short programs
+  of notes, waits, slides and loops) and songs (patterns in an order
+  list, up to `MUSIC_CHANNELS`, 6). The game copies it into the
+  console's `bank` buffer (`bank_cap` bytes; 4 KB in console-core),
+  writes `bank_len` and sets `request::SOUND_BANK`. The console checks
+  it (`sound::bank_ok`: the word "PMSB", `bank::FORMAT` 1, the length,
+  a CRC-32 at the end; the tables inside are checked again as they are
+  read) and keeps it until the
+  game ends; `bank_len` then reads its length in every call, or 0 when
+  it was refused. A game with two banks hands over the other one the
+  same way to change.
+- **Commands, in every call**: up to `sound_cap` 8-byte `SoundCmd`s
+  (`op`, `voice`, `a`, `b`, `c`, `d`) in the `sound` list, the count in
+  `sound_len`: `SFX` (an effect from the bank), `TONE` (an instrument
+  held until `STOP`), `SET` (a playing voice's pitch, volume or
+  filter, over `d` ms), `STOP`, `MUSIC`, `MUSIC_STOP`, `MUSIC_VOL`, and
+  `AT` (the commands after it happen that many microseconds after the
+  call's game time). The game has `GAME_VOICES` (8) voices, or
+  `ANY_VOICE`.
+
+Timing: a command sounds `LEAD` (1,024) samples after its call's game
+time, at `RATE` (22,050) samples a second, so a run sounds the same
+however often the game is called. `sound_flags` bit `flag::ON` says
+the console plays sound; `music_pos` says where the song is
+(`order << 16 | row`, `NO_MUSIC` when none). A console with no sound
+gives null pointers and caps of 0, and the commands go nowhere. 0
+keeps meaning "the default": a volume of 0 in `SFX`, `TONE` and
+`MUSIC` is full; only `SET` with `set::VOLUME` makes a voice silent.
+
+The console lends the buffers with `LiveFrame::with_sound`; without
+that call a frame offers no sound. Games use game-kit's `ctx.sound()`
+and `sound::BankMaker`, which builds a bank while compiling.
+
 ## What is in the crate
 
 - `lib.rs`: the tables, `PLAYERS`, the constants (`button`,
   `player_flag`, `input_flag`,
   `motion`, `status`, `event`, `request`, `mode`, `rate`, `hint`,
-  `colour`, `answer`, `exit_reason`, `abort_code`, `picture`, `card`),
+  `colour`, `answer`, `exit_reason`, `abort_code`, `picture`, `card`;
+  `request::SOUND_BANK` from version 4),
   `field_end!` (where a field ends; usable in `const`), and the layout
   checks.
 - `call.rs`: `UpdateFn`, `ExitFn` (`new` is `unsafe`, `call`, `as_fn`,
-  `ExitFn::NONE`), `LiveFrame` (`new`, `get`), `PICTURE_BYTES`.
+  `ExitFn::NONE`), `LiveFrame` (`new`, `with_sound`, `get`),
+  `PICTURE_BYTES`.
+- `sound.rs` (version 4): `SoundCmd`, `op`, `set`, `flag`, the bank's
+  layout (`bank`, `wave`, `step`, `fx`, `duck`, `NOTE_OFF`), `RATE`,
+  `LEAD`, `GAME_VOICES`, `ANY_VOICE`, `MUSIC_CHANNELS`, `NO_MUSIC`,
+  `SEMITONE`, `code_ms` and `bank_ok`.
 - `open.rs`: `unsafe fn open_game(entry, api)`, `LinkedGame` (`new`,
   `open`),
   `UNWIND_CONSOLE_API`, `no_exit`, `abort_by_panic`.

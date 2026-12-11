@@ -13,7 +13,7 @@ mod common;
 
 use std::cell::{Cell, RefCell};
 
-use common::{DOWN, FOUR, HOME, SOUTH, Sim};
+use common::{FOUR, HOME, SOUTH, Sim};
 use console_core::game_api::{LinkedGame, picture};
 use console_core::{Page, msg};
 use game_kit::{Ctx, Flow, Game, rate};
@@ -234,8 +234,7 @@ fn a_panic_in_exit_still_goes_home_and_the_next_start_is_clean() {
     sim.idle(2);
     boom(Boom::InExit);
     sim.tap_button(HOME);
-    sim.tap_button(DOWN);
-    sim.tap_button(DOWN); // past BRIGHTNESS
+    sim.down_to_quit();
     sim.tap_button(SOUTH);
     assert_eq!(sim.console.page(), Page::Home);
     assert!(log_has(&sim, "game: panic: boom in exit"));

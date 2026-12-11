@@ -241,7 +241,7 @@ neither opens the serial port or flashes anything.
 | | [boards/desktop/check.sh](../boards/desktop/check.sh) | [boards/cyd/check.sh](../boards/cyd/check.sh) |
 |---|---|---|
 | Builds the games for the chip and checks they fit | yes | yes (the firmware's demo card embeds them) |
-| Format check, clippy with warnings as errors, tests | 25 folders: the shared crates, the simulator and every game, each with default and all features; the simulator also with no window | the three PC-tested firmware crates (hci-rules, send-plan, handover); the firmware itself gets the format check |
+| Format check, clippy with warnings as errors, tests | 28 folders: the 13 shared crates, the simulator and every game, each with default and all features; the simulator also with no window, console-core also with the firmware's menus (no `sound`) | the three PC-tested firmware crates (hci-rules, send-plan, handover); the firmware itself gets the format check |
 | Builds for the chip | the shared crates, compile only, for the ESP32 and for a bare PC target with no standard library | the firmware: clippy on 13 feature sets, then 156 builds |
 | Checks on built files | game files (load, stack frames, flash parts) | the same game files, plus the firmware's hot block, game slots and game flash windows on 9 of the builds |
 | Runs | the simulator once, three frames to a PNG; checks the no-window build pulls in no SDL3 | nothing |
@@ -250,10 +250,10 @@ neither opens the serial port or flashes anything.
 
 **The PC script** checks, in its own folder, each crate on its list:
 `game-api`, `game-kit`, `game-3d`, `board-api`, `console-video`,
-`console-core`, `game-loader`, `settings-store`, `touch-filter`,
-`pad-host`, the simulator and all fourteen game folders. It does **not**
-cover `crates/debug-link`, `crates/test-card`, `crates/pad-proto`,
-`crates/pad-view`, `crates/pad-store` or `tools/boardctl`; those are
+`console-sound`, `console-core`, `game-loader`, `settings-store`,
+`touch-filter`, `pad-store`, `pad-proto`, `pad-host`, the simulator and
+all fourteen game folders. It does **not** cover `crates/debug-link`,
+`crates/test-card`, `crates/pad-view` or `tools/boardctl`; those are
 tested with `cargo test` in their own folders when they change. Window
 tests use SDL's "offscreen" driver, so no window appears.
 
