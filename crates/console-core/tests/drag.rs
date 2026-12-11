@@ -629,7 +629,7 @@ fn the_pause_menu_still_acts_when_the_finger_goes_down() {
     assert!(sim.console.game().paused());
     // "BACK TO HOME", touched and still held.
     use console_core::pause::{Kind, item_y};
-    let y = item_y(Kind::Game, 2) as u16 + 2;
+    let y = item_y(Kind::Game, common::QUIT_LINE) as u16 + 2;
     sim.input(Ev::Touch(80, y));
     sim.step_tick();
     assert_eq!(sim.console.page(), Page::Home);

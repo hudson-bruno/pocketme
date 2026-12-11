@@ -8,7 +8,7 @@ Each kind of part has its own small trait. One `Board` trait gathers them.
 | `Screen` | the panel | ST7789 over SPI with DMA | a 320x240 picture in memory |
 | `Touch` | the touch screen | resistive touch (chip not checked yet) | the mouse, or a script |
 | `Keys` | the board's own buttons | BOOT | a key |
-| `Pad` | gamepads, and pairing them | Bluetooth | the keyboard |
+| `Pad` | gamepads, and pairing them | Bluetooth | the keyboard, or a real gamepad in the window |
 | `Clock` | time in microseconds | the chip's timer | moved by the loop or the test |
 | `Files` | the SD card | FAT card on SPI3 | a folder |
 | `Link` | the debug cable | UART0 | a TCP address (`--link`) |
@@ -17,7 +17,7 @@ Each kind of part has its own small trait. One `Board` trait gathers them.
 | `Hci` | raw Bluetooth packets | feature `bt-classic` | |
 | `Beacon` | pass-by messages | feature `passby` | |
 | `Gps` | raw GPS bytes | feature `gps` | |
-| `Audio` | sound out | feature `sound` | |
+| `Audio` | sound out: `push(samples)` queues 16-bit samples, 22,050 a second, and says how many it took | feature `sound` (not built: the CYD has no speaker) | the PC's speakers in the window, or a WAV file (`--wav`) |
 
 A feature that is off removes its trait, its item in `Board` and `Parts`,
 and all code that uses it. A board that lacks a part uses `Absent`.
@@ -294,7 +294,10 @@ public fields. A test sets the input, moves `clock.now_us`, calls `step`,
 then looks at `screen.image`, `log.last()` or `link.sent()`. The fake
 screen can walk the panel in rows, columns, either way, or through
 `indexed()`. All must give the same picture, so it checks a source is
-right in every direction. It holds a 150 KB picture: PC only.
+right in every direction. It holds a 150 KB picture: PC only. With
+`sound`, `FakeAudio` counts what it is given (`taken`, `loud`: samples
+louder than 1,000, `peak`), and `full` makes it take nothing, as a full
+buffer.
 
 Use it from another crate:
 

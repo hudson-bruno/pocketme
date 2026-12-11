@@ -79,8 +79,12 @@ use crate::{Racer, keys_of};
 pub const VERSION: u8 = 2;
 /// The race's rules: what the rivals and the catch-up do. A replay is the
 /// console's race only with the same rules. 1: the rivals up to
-/// 2026-11-22 (no catch-up); 2: the rebuilt rivals with the catch-up.
-pub const RULES: u8 = 2;
+/// 2026-11-22 (no catch-up); 2: the rebuilt rivals with the catch-up;
+/// 3: chained slings, heat lost only at a wall (2026-12-10); 4: the
+/// catch fence (fly-outs) and the dive, the rivals' dive too; 5: the
+/// dive charges by its fall and keeps the charge on the road, a let-go
+/// just before touchdown adding a bonus (2026-12-12).
+pub const RULES: u8 = 5;
 /// The buffer: at most this many bytes of runs.
 pub const CAP: usize = 16_384;
 /// Bytes on one data line (56 characters of base64).
@@ -470,12 +474,24 @@ pub fn race_check(r: &Race) -> u32 {
             sh.fall,
             sh.ghost,
             sh.hit,
-            sh.sling,
+            sh.sling as u8,
+            (sh.sling >> 8) as u8,
             sh.sling_step,
+            sh.chain,
             sh.air,
             sh.held,
             sh.settle,
             sh.rest,
+            sh.fly,
+            u8::from(sh.high),
+            (sh.peak >> 12) as u8,
+            (sh.charge >> 12) as u8,
+            (sh.after >> 12) as u8,
+            sh.hold,
+            sh.dive,
+            sh.dove,
+            sh.out as u8,
+            sh.gone,
             flags(&sh.ctl),
         ]);
     }

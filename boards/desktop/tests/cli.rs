@@ -53,6 +53,7 @@ fn help_lists_the_options_and_every_key() {
         "--close-after",
         "--card",
         "--boot",
+        "--volume",
         "--settings-entry",
         "--pair",
         "--pair-saved",
@@ -111,7 +112,9 @@ fn shots_and_fingerprints_are_the_same_every_run() {
             .map(|l| l.split(" in ").next().unwrap().to_string()) // drop the time
             .collect()
     };
-    assert_eq!(prints(&first).len(), 8 + 1);
+    // One a frame, the last picture's, and (with `sound`) the sound's.
+    let sound = usize::from(cfg!(feature = "sound"));
+    assert_eq!(prints(&first).len(), 8 + 1 + sound);
     assert_eq!(prints(&first), prints(&second));
     assert_eq!(
         png,
@@ -281,6 +284,41 @@ fn the_boot_option_picks_how_the_boot_plays() {
     let (out, _, err) = sim_as_is(&dir, &["--boot", "long"]);
     assert!(!out.status.success());
     assert!(err.contains("--boot must be full, short or off"), "{err}");
+}
+
+/// `--volume`: 0 to 5, the console's own sounds follow it (a move on
+/// home is heard at 5 and silent at 0). Without `sound` it is refused.
+#[test]
+fn the_volume_option_sets_the_volume() {
+    let dir = folder("volume");
+    if !cfg!(feature = "sound") {
+        let (out, _, err) = sim(&dir, &["--volume", "3"]);
+        assert!(!out.status.success());
+        assert!(err.contains("no sound"), "{err}");
+        return;
+    }
+    let (out, _, err) = sim(&dir, &["--volume", "6"]);
+    assert!(!out.status.success());
+    assert!(err.contains("--volume must be 0 to 5"), "{err}");
+    std::fs::write(dir.join("s.txt"), "10 press right\n11 release right\n").unwrap();
+    let loudest = |v: &str| -> i32 {
+        let args = [
+            "--frames", "30", "--script", "s.txt", "--volume", v, "--wav", "o.wav",
+        ];
+        let (out, _, err) = sim(&dir, &args);
+        assert!(out.status.success(), "{err}");
+        let wav = std::fs::read(dir.join("o.wav")).unwrap();
+        wav[44..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&b| i32::from(i16::from_le_bytes(b)).abs())
+            .max()
+            .unwrap_or(0)
+    };
+    let (off, low, full) = (loudest("0"), loudest("1"), loudest("5"));
+    assert_eq!(off, 0);
+    assert!(0 < low && low < full, "{low} {full}");
 }
 
 /// The settings app's options: without `--settings-entry` the console is

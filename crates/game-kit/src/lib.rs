@@ -94,6 +94,7 @@ extern crate std;
 mod ctx;
 #[doc(hidden)]
 pub mod rt;
+pub mod sound;
 /// A stand-in console for a game's tests (feature `testing`, PC only).
 #[cfg(all(feature = "testing", not(target_os = "none")))]
 pub mod testing;

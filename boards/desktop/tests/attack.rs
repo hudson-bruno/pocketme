@@ -138,7 +138,8 @@ fn fuzz(seed: u64, card: Option<&Path>, ticks: u64, check: bool) -> (Vec<u64>, V
     let mut prints = Vec::with_capacity(ticks as usize);
     let mut stats = Stats::default();
     // A person leaving a game the console's way, one input a tick:
-    // Home opens the console menu, Down twice reaches BACK TO HOME, the
+    // Home opens the console menu, Down reaches BACK TO HOME (its last
+    // line: past BRIGHTNESS, and VOLUME with `sound`), the
     // confirm button takes it; then Right one to three times, to the
     // next game along the row. Real games (HAIRPIN, KESTREL, LANDER,
     // LANTERN, ROOFTOP) do not end on one random press, and random input
@@ -154,16 +155,11 @@ fn fuzz(seed: u64, card: Option<&Path>, ticks: u64, check: bool) -> (Vec<u64>, V
             for _ in 0..=rng.below(3) {
                 leave.extend([(btn::RIGHT, false), (btn::RIGHT, true)]);
             }
-            leave.extend([
-                (btn::SOUTH, false),
-                (btn::SOUTH, true),
-                (btn::DOWN, false),
-                (btn::DOWN, true),
-                (btn::DOWN, false),
-                (btn::DOWN, true),
-                (btn::HOME, false),
-                (btn::HOME, true),
-            ]);
+            leave.extend([(btn::SOUTH, false), (btn::SOUTH, true)]);
+            for _ in 1..console_core::pause::GAME_ITEMS.len() {
+                leave.extend([(btn::DOWN, false), (btn::DOWN, true)]);
+            }
+            leave.extend([(btn::HOME, false), (btn::HOME, true)]);
         }
         if let Some((b, down)) = leave.pop() {
             if down {

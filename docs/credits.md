@@ -51,7 +51,7 @@ own binary library, reached through `esp-radio`.
 | `embedded-graphics` | test-card, pad-view | drawing the debug link's test pictures and the gamepad test firmware's pages |
 | `embedded-graphics-core` | console-video, as an option | letting embedded-graphics draw into the console's picture |
 | `critical-section`, `static_cell`, `log` | firmware | the usual embedded Rust building blocks |
-| `sdl3` | simulator | the window, keyboard and mouse (the simulator also builds and runs without it) |
+| `sdl3` | simulator | the window, keyboard and mouse, real gamepads (its HIDAPI driver) and the speakers (the simulator also builds and runs without it) |
 | `png` | boardctl, pad-view's tests | writing and reading PNG pictures |
 | `clap`, `anyhow`, `serialport` | boardctl | the command line and the serial port |
 

@@ -13,6 +13,7 @@
 //! | 208..=212 | far hills (2), sun, star, sun ring |
 //! | 213..=226 | the text and panels |
 //! | 227..=238 | ships: 3 trims x 4 lights |
+//! | 239 | the sling chain's violet (level 5), the last entry a game may set |
 
 use game_kit::rgb565;
 
@@ -84,8 +85,26 @@ pub const ACCENT: u8 = 226;
 /// added, and none of them the player's ship's own (magenta body, yellow
 /// trim, cyan engine), so the sparks never read as longer wings.
 pub const SPARK: [u8; 4] = [TEXT_DIM, BRONZE, SHIELD_LOW, TEXT];
-/// The colours this game sets: 1..=238.
-pub const COLOURS: usize = 239;
+/// The sling chain's own colour (level 5), the last entry the console
+/// lets a game set.
+pub const VIOLET: u8 = 239;
+/// The sling chain's colour by level 1..=6 (0: none): the carve's own
+/// orange, red and white-hot for the three steps, then blue, violet and
+/// gold (level 6 also flickers white). The edge, the trail, the fuse and
+/// the speed past the top all take it.
+pub const CHAIN: [u8; 7] = [TEXT_DIM, BRONZE, SHIELD_LOW, TEXT, ACCENT, VIOLET, GOLD];
+/// The chain's colour for `level` at game time `t` (level 6 flickers
+/// white and gold).
+pub const fn chain_colour(level: u8, t: u32) -> u8 {
+    let l = if level > 6 { 6 } else { level };
+    if l >= 6 && (t >> 2) & 1 != 0 {
+        TEXT
+    } else {
+        CHAIN[l as usize]
+    }
+}
+/// The colours this game sets: 1..=239.
+pub const COLOURS: usize = 240;
 
 type Rgb = [u8; 3];
 
@@ -361,6 +380,7 @@ pub fn palette(th: &Theme, out: &mut [u16; COLOURS]) {
     for (k, c) in UI.iter().enumerate() {
         out[usize::from(TEXT) + k] = c565(*c);
     }
+    out[usize::from(VIOLET)] = c565([0xB0, 0x60, 0xFF]);
 }
 
 /// Where the light comes from, as the direction it falls (unit, 1/16384):

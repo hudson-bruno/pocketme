@@ -13,7 +13,7 @@ mod common;
 use std::cell::RefCell;
 
 use board_api::{PadState, Stick, btn};
-use common::{DOWN, Ev, FOUR, HOME, SOUTH, Sim};
+use common::{Ev, FOUR, HOME, SOUTH, Sim};
 use console_core::Page;
 use console_core::game_api::{Input, PlayerInput, button, player_flag};
 use console_core::gamein::GAME_BUTTONS;
@@ -322,8 +322,7 @@ fn leaving_and_resuming_while_players_2_to_4_hold_buttons() {
     sim.input(Ev::PressN(3, btn::PLUS));
     sim.idle(1);
     sim.tap_button(HOME);
-    sim.tap_button(DOWN);
-    sim.tap_button(DOWN);
+    sim.down_to_quit();
     sim.tap_button(SOUTH);
     assert_eq!(sim.console.page(), Page::Home);
     // Player 2 to 4's buttons did not move home's selection or start

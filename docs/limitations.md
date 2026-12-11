@@ -40,10 +40,12 @@ lift it. Items that were planned and shelved are listed in
   (measured on the board), so a game at "60" that changes the whole
   width every frame is held to the panel's pace (BENCH showed about
   58.8).
-- **No sound.** The board traits have an optional `Audio` part behind a
-  `sound` feature, but only the empty `Absent` stand-in implements it
-  and the firmware has no sound feature. Several games list sound as
-  future work.
+- **No sound on the board.** The CYD has no speaker and the firmware
+  builds no sound. The console has sound (console-core's feature
+  `sound`, the synthesiser in `crates/console-sound`, a VOLUME setting),
+  but only the simulator turns it on and plays it on the PC's speakers.
+  CAMBER is the only game with sound so far; the other games list it as
+  future work. A version 4 game runs silent on the board.
 - **Power is not measured.** There was no meter, so battery life and
   the cost of the second core are unknown. The longest continuous run
   with two cores was 10 minutes of soak plus about 20 minutes of other

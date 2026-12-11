@@ -15,6 +15,9 @@
 //! * [`art`]: colours, themes and the ship's model.
 //! * [`app`] and [`hud`]: the screens, the menus and the controls.
 //! * [`tv`]: the title's backdrop, a made-up race and its cameras.
+//! * [`bank`] and [`sfx`]: the sounds and the two sound banks, and what
+//!   the console is told to play in each call; [`zenith`] and [`throne`]:
+//!   the two songs (one per track).
 //! * This file: the console side. It turns the [`Ctx`] into
 //!   [`app::Keys`], sets the palette, asks for the frame rate (none while
 //!   nothing moves) and logs what happens.
@@ -26,13 +29,17 @@
 
 pub mod app;
 pub mod art;
+pub mod bank;
 pub mod fixed;
 pub mod hud;
 pub mod poly;
 pub mod race;
 pub mod scene;
+pub mod sfx;
+pub mod throne;
 pub mod track;
 pub mod tv;
+pub mod zenith;
 
 use app::{App, Keys, Log};
 use game_kit::{Ctx, Flow, Game, hint, rate};
@@ -53,6 +60,8 @@ pub struct Racer {
     /// Microseconds of game time so far (for the ships' bob and the
     /// blinking lights).
     time: u32,
+    /// What the console was told to play.
+    mixer: sfx::Mixer,
 }
 
 impl Racer {
@@ -87,6 +96,7 @@ const START: Racer = Racer {
     asked: u16::MAX,
     theme: u8::MAX,
     time: 0,
+    mixer: sfx::Mixer::new(),
 };
 
 impl Game for Racer {
@@ -102,6 +112,7 @@ impl Game for Racer {
         while let Some(l) = self.app.take_log() {
             log(ctx, &self.app, l);
         }
+        self.mixer.update(ctx, &mut self.app);
         if !going {
             return Flow::Done;
         }

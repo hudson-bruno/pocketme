@@ -10,7 +10,7 @@ use board_api::{Store, StoreError};
 use common::{BASE, CutFlash, Rng};
 use settings_store::{
     AREA, BOOT_ANIM_FULL, BOOT_ANIM_OFF, BOOT_ANIM_SHORT, Error, KIND_SETTINGS, QUIET_US, RECORD,
-    SALT, SLOTS, SaveTimer, Saved, Settings, SettingsStore, crc32,
+    SALT, SLOTS, SaveTimer, Saved, Settings, SettingsStore, VOLUME_DEFAULT, VOLUME_MAX, crc32,
 };
 
 /// A record as a newer firmware might write it.
@@ -385,4 +385,89 @@ fn an_old_record_or_an_unknown_boot_animation_reads_as_full() {
         Settings::DEFAULT.with_boot_anim(9).boot_anim(),
         BOOT_ANIM_FULL
     );
+}
+
+#[test]
+fn the_volume_is_the_default_when_nothing_is_stored() {
+    let mut f = CutFlash::blank();
+    let (mut s, got) = load(&mut f);
+    assert_eq!(got.volume(), VOLUME_DEFAULT);
+    // Choosing the default over nothing stored: nothing to write.
+    let same = got.with_volume(VOLUME_DEFAULT);
+    assert_eq!(same, Settings::DEFAULT, "a blank value stays blank");
+    assert_eq!(s.save(&mut f, &same), Ok(Saved::Unchanged));
+    assert_eq!(f.writes, 0);
+}
+
+#[test]
+fn the_volume_is_saved_and_read_back_beside_the_others() {
+    let mut f = CutFlash::blank();
+    let (mut s, _) = load(&mut f);
+    for vol in 0..=VOLUME_MAX {
+        let new = s
+            .current()
+            .with_volume(vol)
+            .with_brightness(1)
+            .with_boot_anim(BOOT_ANIM_SHORT);
+        s.save(&mut f, &new).unwrap();
+        let (_, back) = load(&mut f);
+        assert_eq!(back.volume(), vol);
+        assert_eq!(back.brightness, 1, "the brightness is kept beside it");
+        assert_eq!(back.boot_anim(), BOOT_ANIM_SHORT, "and the boot animation");
+    }
+    // It is value byte 7 (record byte 7), the step itself.
+    let (mut s, _) = load(&mut f);
+    let two = s.current().with_volume(2);
+    s.save(&mut f, &two).unwrap();
+    let at = (BASE + (s.used() as u32 - 1) * RECORD as u32) as usize;
+    assert_eq!(f.bytes[at + 7], 2);
+    assert_eq!(f.bytes[at + 6], BOOT_ANIM_SHORT);
+    assert_eq!(f.bytes[at + 5], 1);
+}
+
+#[test]
+fn an_old_record_or_an_out_of_range_volume_reads_as_the_default() {
+    // A record written before the value existed: byte 7 is 0xFF.
+    let mut f = CutFlash::blank();
+    put(
+        &mut f,
+        0,
+        0,
+        &record(1, KIND_SETTINGS, [2, 1, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]),
+    );
+    let (mut s, got) = load(&mut f);
+    assert_eq!(
+        (got.brightness, got.boot_anim(), got.volume()),
+        (2, BOOT_ANIM_SHORT, VOLUME_DEFAULT)
+    );
+    // A brightness change keeps the volume blank.
+    let new = got.with_volume(VOLUME_DEFAULT).with_brightness(3);
+    s.save(&mut f, &new).unwrap();
+    let at = (BASE + RECORD as u32) as usize;
+    assert_eq!(
+        f.bytes[at..at + RECORD],
+        record(2, KIND_SETTINGS, [3, 1, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF])
+    );
+
+    // A value above the loudest (from a newer firmware): the default
+    // here, and kept as it was when this firmware saves another change.
+    let mut f = CutFlash::blank();
+    put(
+        &mut f,
+        0,
+        0,
+        &record(1, KIND_SETTINGS, [2, 0xFF, 9, 0xFF, 0xFF, 0xFF, 0xFF]),
+    );
+    let (mut s, got) = load(&mut f);
+    assert_eq!(got.volume(), VOLUME_DEFAULT);
+    let new = got.with_volume(VOLUME_DEFAULT).with_brightness(0);
+    s.save(&mut f, &new).unwrap();
+    let at = (BASE + RECORD as u32) as usize;
+    assert_eq!(
+        f.bytes[at..at + RECORD],
+        record(2, KIND_SETTINGS, [0, 0xFF, 9, 0xFF, 0xFF, 0xFF, 0xFF])
+    );
+    // Setting above the loudest counts as the loudest.
+    assert_eq!(Settings::DEFAULT.with_volume(200).volume(), VOLUME_MAX);
+    assert_eq!(Settings::DEFAULT.with_volume(0).volume(), 0);
 }

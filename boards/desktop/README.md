@@ -10,7 +10,7 @@ It runs in two ways:
   input script, saves pictures, and stops. Same result every run, byte
   for byte. This is how workers and tests use it.
 - **With a window** (`--window`): you play with the keyboard and the
-  mouse.
+  mouse, or with a real gamepad (see "A real gamepad" below).
 
 ## Running it
 
@@ -64,7 +64,7 @@ SKIMMER, STARDUST, TUNDRA.
   racing `A` changes the detail, `S` the view and `Backspace` the
   pictures a second, and `Return` is its own pause menu. Its title menu
   has PLAY, TRACK, CLASS, MODE, OPTIONS (DETAIL, RATE, VIEW, CATCH-UP,
-  BACKDROP) and LEAVE, over a live 3D backdrop. All its
+  BACKDROP, SPEED FX, MAP) and LEAVE, over a live 3D backdrop. All its
   keys are in `games/camber/README.md`.
 - **DRIVE3D** is a prototype, not a finished game: a rally car on
   gravel, grass and a ford along one short stretch with a hill, a crest
@@ -178,9 +178,10 @@ cargo run -- --window          # then: Right to pick a tile, Z to start
 
 On the home screen, `Left` and `Right` pick a tile, and `Z` (bottom face
 button) or `Return` starts it. In a game, `Tab` (home) opens the pause
-menu: RESUME, BRIGHTNESS, or BACK TO HOME. On the home screen, `Tab` or
-a click on the gear at the right end of the bar opens the console menu:
-BRIGHTNESS and CLOSE (and BOOT ANIM, see below). On the BRIGHTNESS line, `Left` and `Right` change
+menu: RESUME, BRIGHTNESS, VOLUME (with `sound`, see below) or BACK TO
+HOME. On the home screen, `Tab` or a click on the gear at the right end
+of the bar opens the console menu: BRIGHTNESS, VOLUME and CLOSE (and
+BOOT ANIM, see below). On the BRIGHTNESS line, `Left` and `Right` change
 the step (five steps), and a click on a bar sets it. The window shows
 the picture darker at a lower step; screenshots and fingerprints do
 not change. With `--store FILE` the step is kept: it is saved 2 s after
@@ -189,6 +190,30 @@ the last change (as the board will save it, see
 ends sooner than that does not keep the change. The sources are in `games/` (see
 `games/README.md`, which also says how to add a game); `src/games.rs`
 lists them.
+
+## Sound and the volume
+
+The simulator is built with the feature `sound` (on in the default
+features): the console's synthesiser plays the games' sound and the
+console's own short sounds (a tick when a choice moves, a rising pair
+of notes when something opens or is confirmed, a falling pair when it
+closes, a sweep when a game starts, a short call when a notice shows,
+and a chime at the end of the GATHER animation). The window sends them
+to the PC's speakers; `F2` switches the speakers off and on (only on
+the PC: the console's volume does not change). `--wav FILE` saves a
+run's sound with no window.
+
+The VOLUME line (in the pause menu, in the console menu right under
+BRIGHTNESS, and on the settings app's `SETTINGS` page) has a speaker
+and five bars: `Left` and `Right` change the step (0 to 5), `Z` or
+`Return` goes one up and from full back to off, a click on a bar sets
+it, a click on the speaker mutes and a second one brings back the step
+it had, and a drag follows the bars. Every change is heard at once.
+The step starts at 4; with `--store FILE` it is kept like the
+brightness. `--volume N` (0 to 5) sets it for one run, over the saved
+value, and is saved only with the next change in a menu.
+`--no-default-features` builds the simulator without sound: no VOLUME
+line, and `--volume`, `--wav` and `--mute` are refused.
 
 ## The boot animation (GATHER)
 
@@ -220,8 +245,8 @@ owner approved the animation on the board (2026-11-19).
 The simulator is built with console-core's feature `settings` (on in
 the default features). Placement E puts a `GAMEPADS` tile before the
 games and a `SETTINGS` tile after them (plus shortcuts in the quick
-menu): `SETTINGS` holds brightness, the boot animation (with
-`boot-gather`), and About; `GAMEPADS` shows Player 1 (and up to four
+menu): `SETTINGS` holds brightness, the volume (with `sound`), the boot
+animation (with `boot-gather`), and About; `GAMEPADS` shows Player 1 (and up to four
 entries when flash holds older pads), `+ PAIR PLAYER 1`, and forgetting.
 Selecting `+ PAIR PLAYER 1` or confirming `FORGET` acts directly from
 the UI (auto-search without a BOOT hold) to open the search with pads
@@ -300,6 +325,7 @@ Keys for the simulator itself (the console never sees them):
 | `P` | pause, or go on |
 | `N` | one frame on, while paused |
 | `F1` | overlay on or off |
+| `F2` | sound off or on (builds with `sound`) |
 | `F12` | screenshot of the panel (PNG in the `--out` folder) |
 | `Escape` | quit |
 
@@ -319,6 +345,86 @@ lying still and flat (gravity straight down) until you tilt it with `V`
 and the mouse. Moving the mouse also turns the pad for one frame (the
 gyro). The units are the game contract's: 4096 for one g, 16 for one
 degree a second; x is to the right, y away from the player, z up.
+
+## A real gamepad
+
+The window also takes real gamepads, through SDL's gamepad part (only
+in the window; runs with no window and scripts never see one). The
+first pad SDL finds is **player 1**, beside the keyboard; the next is
+player 2, beside the number pad; then players 3 and 4. A fifth pad is
+not used. The window prints one line when a pad comes or goes (its
+name and player only), and its title says `P1 gamepad` and so on. At
+the start it prints how many gamepads SDL sees, for example
+`gamepads: SDL sees 0`.
+
+The pad and the keys work together: a button counts when either holds
+it, a real stick out of its dead zone wins over the stick keys, and a
+trigger reads the further pulled of the two. What the console gets is
+what the CYD gives it for the same pad (`src/gamepad.rs`, from
+pad-host's mapping):
+
+| On the pad | Is |
+|---|---|
+| bottom, right, left, top face button | `south`, `east`, `west`, `north` (by place, whatever the letters: B, A, Y, X on a Switch pad) |
+| d-pad | `up` `down` `left` `right` |
+| L, R | `l`, `r` |
+| ZL, ZR (left, right trigger) | the trigger's value (0 to 1023), and `zl`, `zr` past half way (a Switch pad's are all or nothing) |
+| + (start), - (select) | `plus`, `minus` |
+| home, capture | `home`, `capture` |
+| sticks | the sticks, with the CYD's round dead zone (about 10 %); pressed in: `lstick`, `rstick` |
+| motion sensor | the pad's motion, in the console's units and axes |
+
+A pad with a motion sensor (a Switch pad has one) sends its own motion
+in place of the `V` stand-in; `M` still switches player 1's motion off
+and on. As on the CYD, motion and small stick wobbles never wake a
+console that sleeps until input. When a pad leaves, player 1 keeps the
+keyboard; players 2 to 4 are pulled out (the number pad plugs player 2
+in again). The window keeps taking a pad's input while another window
+has the focus (`SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS`): a quick
+window (`--close-after`) never takes the focus, and the pad belongs
+to the simulator anyway.
+
+When SDL cannot start its gamepad part, the window says
+`note: no gamepads (...)` and goes on with the keyboard.
+
+### A gamepad in WSL
+
+WSL's Linux has no gamepad drivers (no joystick devices, no
+`hid-nintendo` or `xpad`). SDL reads the pad itself through the raw
+HID device `/dev/hidraw*` (SDL's HIDAPI driver), which works for a pad
+in **Switch mode** (it shows up as a Nintendo Pro Controller):
+
+1. Put the pad in Switch (Pro Controller) mode and plug it into the PC
+   **by USB cable**. A pad paired with Windows over Bluetooth never
+   reaches WSL: usbipd passes USB devices only.
+2. In a Windows terminal with administrator rights, find it and pass it
+   into WSL (the bind is needed once; the attach after each plug-in or
+   restart):
+
+   ```powershell
+   usbipd list
+   usbipd bind --busid <BUSID>
+   usbipd attach --wsl --busid <BUSID>
+   ```
+
+   While it is attached, Windows no longer sees it.
+3. In WSL, the user needs read and write on the pad's `hidraw` node
+   (SDL talks to the pad to start its motion sensor and lights). A
+   udev rule does it for every Switch-mode pad, in
+   `/etc/udev/rules.d/70-pocketme-pad.rules`:
+
+   ```
+   KERNEL=="hidraw*", ATTRS{idVendor}=="057e", MODE="0666"
+   ```
+
+   then `sudo udevadm control --reload` and attach the pad again.
+   `ls -l /dev/hidraw*` should show `crw-rw-rw-`.
+4. Start the window: it prints `gamepads: SDL sees 1` and
+   `gamepad: Nintendo Switch Pro Controller is player 1 (with motion)`.
+
+SDL finds pads plugged in later through udev (systemd-udevd runs in
+WSL). Where udev does not run, `SDL_HIDAPI_UDEV=0` in the environment
+makes SDL look for new pads by itself instead.
 
 ## The input script
 
@@ -550,7 +656,8 @@ python3 tools/make_sample_card.py
 | Log | printed on the terminal with the frame number |
 | Store | 16 KB that behaves like flash (erase sets bytes to FF). In memory, or in a file with `--store FILE`; a file of another size is refused. The first 8 KB hold the settings (`src/settings.rs`, crate `settings-store`); the log says what was read at start and each save |
 | Link | the debug link, on a TCP address with `--link 127.0.0.1:7000`. One client at a time. With no client, bytes sent are thrown away |
-| Radio, GPS, sound | absent |
+| Sound | with `sound` (default): the samples the console makes, 22,050 a second, to the PC's speakers in the window (`F2` off and on), to a WAV file with `--wav`, and summed into a fingerprint |
+| Radio, GPS | absent |
 
 ## What the simulator cannot tell us
 
@@ -589,15 +696,16 @@ runs on into the data slot, and that part plus the data at most 48 KB,
 from crates/game-api's `layout`; the sizes are printed). Then it runs, for every new crate and
 every game: the format check, clippy with warnings as errors, and the
 tests (with the default parts and with all of
-them; the simulator also with no window). The window tests use SDL's
-"offscreen" driver, so no window appears. It then builds the ten
+them; the simulator also with no window, console-core also with the
+firmware's menus, without `sound`). The window tests use SDL's
+"offscreen" driver, so no window appears. It then builds the 13
 shared crates for the ESP32 and for a bare PC with no standard library,
 and runs this program once. No board is needed. It takes about 75
 seconds after a change (most of it the random runs of
 `tests/attack.rs`, three times: once per set of parts).
 
 The root `Cargo.toml` defines an explicit virtual workspace covering these
-27 PC-checked crates (excluding `boards/cyd`, `tools/`, `experiments/`,
+28 PC-checked crates (excluding `boards/cyd`, `tools/`, `experiments/`,
 and `crates/debug-link`, `test-card`, `pad-view` so they keep their own
 toolchains and builds) with a shared `Cargo.lock` and `[profile.dev] opt-level = 2` (overflow checks
 and debug assertions stay enabled). `check.sh` uses `cargo-nextest`

@@ -30,13 +30,28 @@ use std::string::{String, ToString};
 use std::vec::Vec;
 
 use console_video::Frame;
+use game_api::sound::SoundCmd;
 use game_api::{
     GameCallbacks, GameEntry, GameFrame, Input, PLAYERS, PlayerInput, UNWIND_CONSOLE_API, answer,
-    event, input_flag, mode, open_game, picture, player_flag, rate, request, status,
+    event, input_flag, mode, open_game, picture, player_flag, rate, request, sound, status,
 };
 
 /// The console's log buffer for one call (console-core's `LOG_CAP`).
 pub const LOG_CAP: usize = 256;
+/// Sound commands a call may write (console-core's `sound::CMDS`).
+pub const SOUND_CAP: usize = 16;
+/// The sound bank buffer (console-core's `sound::BANK`).
+pub const BANK_CAP: usize = 4096;
+
+/// A sound command the game wrote, with its call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Heard {
+    /// The call (0 is the first of the run).
+    pub call: u32,
+    /// That call's game time.
+    pub game_us: u64,
+    pub cmd: SoundCmd,
+}
 /// Time between calls at 30 and at 60 calls a second (console-core's
 /// `PERIOD_30_US`, `PERIOD_60_US`).
 pub const PERIOD_30_US: u64 = 33_333;
@@ -66,6 +81,12 @@ pub struct TestConsole {
     pixels: Box<Frame>,
     palette: [u16; 256],
     log: [u8; LOG_CAP],
+    sound: [SoundCmd; SOUND_CAP],
+    bank: Box<[u8; BANK_CAP]>,
+    /// Bank bytes held (0: none).
+    bank_len: u16,
+    heard: Vec<Heard>,
+    banks: u32,
     /// The input the script sets; handed to the game at the next call.
     want: Input,
     /// The input of the last call (for pressed / released / touch flags).
@@ -111,6 +132,11 @@ impl TestConsole {
             pixels: Box::new(Frame::new()),
             palette: [0; 256],
             log: [0; LOG_CAP],
+            sound: [SoundCmd::default(); SOUND_CAP],
+            bank: Box::new([0; BANK_CAP]),
+            bank_len: 0,
+            heard: Vec::new(),
+            banks: 0,
             want: Input::new(),
             sent: Input::new(),
             finger: None,
@@ -154,6 +180,7 @@ impl TestConsole {
         self.game_us = 0;
         self.last_call_us = 0;
         self.calls = 0;
+        self.bank_len = 0;
         self.pixels.clear(0);
         for i in 0..=255u8 {
             self.palette[usize::from(i)] = if u16::from(i) < picture::GAME_COLOURS {
@@ -376,6 +403,27 @@ impl TestConsole {
         &self.lines
     }
 
+    /// Every sound command the game wrote so far (in every run).
+    pub fn heard(&self) -> &[Heard] {
+        &self.heard
+    }
+
+    /// Forgets the sound commands heard so far.
+    pub fn clear_heard(&mut self) {
+        self.heard.clear();
+    }
+
+    /// The sound bank the game handed over and this console took, if
+    /// any.
+    pub fn sound_bank(&self) -> Option<&[u8]> {
+        (self.bank_len > 0).then(|| &self.bank[..usize::from(self.bank_len)])
+    }
+
+    /// How many times the game handed over a bank.
+    pub fn banks_handed(&self) -> u32 {
+        self.banks
+    }
+
     /// Every log line the game handed over so far, as text.
     pub fn log_lines(&self) -> Vec<&str> {
         self.lines
@@ -555,6 +603,12 @@ impl TestConsole {
             log: self.log.as_mut_ptr(),
             log_cap: LOG_CAP as u16,
             log_len: 0,
+            sound: self.sound.as_mut_ptr(),
+            sound_cap: SOUND_CAP as u16,
+            bank: self.bank.as_mut_ptr(),
+            bank_cap: BANK_CAP as u16,
+            bank_len: self.bank_len,
+            sound_flags: sound::flag::ON,
             width: picture::W,
             height: picture::H,
             stride: picture::W,
@@ -602,8 +656,25 @@ impl TestConsole {
         }
     }
 
-    /// The log and the picture after a call.
+    /// The log, the sound and the picture after a call.
     fn after(&mut self, n: u32, f: &GameFrame) {
+        let now = self.last_call_us;
+        for &cmd in &self.sound[..usize::from(f.sound_len).min(SOUND_CAP)] {
+            self.heard.push(Heard {
+                call: n,
+                game_us: now,
+                cmd,
+            });
+        }
+        if f.requests & request::SOUND_BANK != 0 {
+            let len = usize::from(f.bank_len).min(BANK_CAP);
+            self.banks += 1;
+            self.bank_len = if sound::bank_ok(&self.bank[..len]) {
+                len as u16
+            } else {
+                0
+            };
+        }
         let len = usize::from(f.log_len).min(LOG_CAP);
         if len > 0 {
             let text = self.log[..len].escape_ascii().to_string();

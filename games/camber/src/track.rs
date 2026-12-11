@@ -26,10 +26,13 @@ pub const FM: i32 = 65_536;
 /// The road's width, in percent of what the pieces below say. Every
 /// piece's half width is scaled by it once, in the bake (while
 /// compiling): 110 made every track about 10 % wider (the owner's wish,
-/// 2026-11-21). 100 gives the widths as written (within 3/16 m between
-/// pieces of different width; see `bake`). The scaled half width is kept
-/// in 1/16 m ([`Seg::half`]), so the scale is exact to 1/32 m.
-pub const WIDEN: i32 = 110;
+/// 2026-11-21), 140 about 40 % (2026-12-10, for the faster ships). The
+/// racing line and the rivals still see the road at 110 (`line_room`,
+/// `crate::race::pilot_half`). 100 gives the widths as written (within
+/// 3/16 m between pieces of different width; see `bake`). The scaled
+/// half width is kept in 1/16 m ([`Seg::half`]), so the scale is exact
+/// to 1/32 m.
+pub const WIDEN: i32 = 140;
 /// World units (1/256 m) in one unit of [`Seg::half`] (1/16 m).
 pub const HALF_UNIT: i32 = 16;
 
@@ -162,6 +165,14 @@ pub const fn count(pieces: &[Piece]) -> usize {
     n
 }
 
+/// How far the racing line may go from the middle (1/4 m) where the
+/// half width is `half` (1/16 m): 2.5 m from the edges of the road as it
+/// was at WIDEN 110, so a wider road leaves its extra width as room on
+/// both sides and the rivals keep their lines.
+const fn line_room(half: u8) -> i32 {
+    mx(half as i32 * 110 / WIDEN / 4 - 10, 0)
+}
+
 /// Works a list of pieces out into `N` segment records (see the module
 /// notes). Runs while compiling.
 pub const fn bake<const N: usize>(pieces: &[Piece]) -> [Seg; N] {
@@ -285,7 +296,7 @@ pub const fn bake<const N: usize>(pieces: &[Piece]) -> [Seg; N] {
         }
         // About 1.2 m per degree a segment turns, at most 2.5 m from the
         // edges.
-        let room = mx(s[j].half as i32 / 4 - 10, 0);
+        let room = line_room(s[j].half);
         let line = mn(mx(sum / 18 * 48 / 1000, -room), room);
         s[j].line = line as i8;
         j += 1;
@@ -311,7 +322,7 @@ pub const fn bake<const N: usize>(pieces: &[Piece]) -> [Seg; N] {
             neg = mx(neg, -line0[k] - far);
             d += 1;
         }
-        let room = mx(s[j].half as i32 / 4 - 10, 0);
+        let room = line_room(s[j].half);
         s[j].line = mn(mx(pos - neg, -room), room) as i8;
         j += 1;
     }
@@ -454,14 +465,78 @@ const LAGOON_N: usize = count(&LAGOON_P);
 const FURNACE_N: usize = count(&FURNACE_P);
 const GLACIER_N: usize = count(&GLACIER_P);
 
-static LAGOON: [Seg; LAGOON_N] = bake(&LAGOON_P);
-static FURNACE: [Seg; FURNACE_N] = bake(&FURNACE_P);
-static GLACIER: [Seg; GLACIER_N] = bake(&GLACIER_P);
+const LAGOON_C: [Seg; LAGOON_N] = bake(&LAGOON_P);
+const FURNACE_C: [Seg; FURNACE_N] = bake(&FURNACE_P);
+const GLACIER_C: [Seg; GLACIER_N] = bake(&GLACIER_P);
+static LAGOON: [Seg; LAGOON_N] = LAGOON_C;
+static FURNACE: [Seg; FURNACE_N] = FURNACE_C;
+static GLACIER: [Seg; GLACIER_N] = GLACIER_C;
+
+/// The HUD's map box, pixels: the largest a track's plan is drawn.
+pub const MAP_W: i32 = 40;
+pub const MAP_H: i32 = 40;
+
+/// A track's plan (seen from above, +z up and +x right, the height left
+/// out) fitted into [`MAP_W`] x [`MAP_H`] keeping its shape: a point's
+/// pixel in the box is `(x - x0) * mul >> 16` across and
+/// `(z1 - z) * mul >> 16` down; the plan is `w` x `h` pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MapFit {
+    pub x0: i32,
+    pub z1: i32,
+    pub mul: i32,
+    pub w: i16,
+    pub h: i16,
+}
+
+impl MapFit {
+    /// The pixel in the plan of the world point `p`.
+    pub fn at(&self, p: [i32; 3]) -> (i16, i16) {
+        (
+            (((p[0] - self.x0) * self.mul) >> 16) as i16,
+            (((self.z1 - p[2]) * self.mul) >> 16) as i16,
+        )
+    }
+}
+
+/// Works out the [`MapFit`] of a track's segments (while compiling).
+const fn map_fit(segs: &[Seg]) -> MapFit {
+    let (mut x0, mut x1, mut z0, mut z1) = (i32::MAX, i32::MIN, i32::MAX, i32::MIN);
+    let mut i = 0;
+    while i < segs.len() {
+        let p = segs[i].p;
+        if p[0] < x0 {
+            x0 = p[0];
+        }
+        if p[0] > x1 {
+            x1 = p[0];
+        }
+        if p[2] < z0 {
+            z0 = p[2];
+        }
+        if p[2] > z1 {
+            z1 = p[2];
+        }
+        i += 1;
+    }
+    let (sx, sz) = (mx(x1 - x0, 1), mx(z1 - z0, 1));
+    let (mx_, mz) = ((MAP_W - 1) * 65_536 / sx, (MAP_H - 1) * 65_536 / sz);
+    let mul = if mx_ < mz { mx_ } else { mz };
+    MapFit {
+        x0,
+        z1,
+        mul,
+        w: ((sx * mul) >> 16) as i16 + 1,
+        h: ((sz * mul) >> 16) as i16 + 1,
+    }
+}
 
 /// A track: its name, its segments and its look ([`crate::art::THEMES`]).
 pub struct Track {
     pub name: &'static str,
     pub segs: &'static [Seg],
+    /// The plan in the HUD's map.
+    pub map: MapFit,
 }
 
 /// The tracks, in menu order.
@@ -469,14 +544,17 @@ pub static TRACKS: [Track; 3] = [
     Track {
         name: "LAGOON",
         segs: &LAGOON,
+        map: map_fit(&LAGOON_C),
     },
     Track {
         name: "FURNACE",
         segs: &FURNACE,
+        map: map_fit(&FURNACE_C),
     },
     Track {
         name: "GLACIER",
         segs: &GLACIER,
+        map: map_fit(&GLACIER_C),
     },
 ];
 
@@ -575,12 +653,12 @@ mod tests {
 
     #[test]
     fn every_piece_is_widened_by_widen() {
-        // The road is the old one made 10 % wider.
-        assert_eq!(WIDEN, 110);
+        // The road is the old one made 40 % wider.
+        assert_eq!(WIDEN, 140);
         // Follow each track's pieces again here, with the widths as they
         // are written (1/4 m, eased from one piece to the next as the
         // bake does from 7 m at the start), and check every baked segment
-        // is that width times 1.1 to within 1/32 m, in its own unit
+        // is that width times WIDEN / 100 to within 1/32 m, in its own unit
         // (1/16 m) and as read in world units.
         let lists: [(&str, &[Piece]); 3] = [
             ("LAGOON", &LAGOON_P),
@@ -595,18 +673,19 @@ mod tests {
                 let (h0, he, n) = (half, i64::from(pc.half), i64::from(pc.n));
                 for k in 0..n {
                     let q = h0 + (he - h0) * k / n;
-                    // 1/16 m times 100: q quarter metres times 4 times 1.1.
-                    let want = q * 4 * 110;
+                    // 1/16 m times 100: q quarter metres times 4 times
+                    // WIDEN / 100.
+                    let want = q * 4 * i64::from(WIDEN);
                     let got = i64::from(t.segs[i].half) * 100;
                     assert!(
                         (got - want).abs() <= 50,
-                        "{name} segment {i}: half {} sixteenths, want {q} x 4 x 1.1",
+                        "{name} segment {i}: half {} sixteenths, want {q} x 4 x {WIDEN} / 100",
                         t.segs[i].half
                     );
-                    // In world units (1/256 m): q * 64 * 1.1.
+                    // In world units (1/256 m): q * 64 * WIDEN / 100.
                     let w = i64::from(t.segs[i].half_world());
                     assert!(
-                        (w * 10 - q * 64 * 11).abs() <= 80,
+                        (w * 100 - q * 64 * i64::from(WIDEN)).abs() <= 800,
                         "{name} segment {i}: {w}"
                     );
                     i += 1;

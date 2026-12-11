@@ -3,9 +3,9 @@
 //! [`settings_store::QUIET_US`] after the player's last change.
 //!
 //! [`Kept`] wraps the console: it is what the loop steps instead of the
-//! console itself (`&mut kept` for a script run). With `--store FILE` the brightness (and, with
-//! the feature `boot-gather`, the boot animation) survives a restart of
-//! the simulator.
+//! console itself (`&mut kept` for a script run). With `--store FILE` the brightness, the
+//! sound volume (and, with the feature `boot-gather`, the boot
+//! animation) survive a restart of the simulator.
 //!
 //! Like the board, it saves only after the quiet time: a run that ends
 //! within 2 s of a change does not keep that change (a board that loses
@@ -94,6 +94,9 @@ impl<'a> Kept<'a> {
         let mut store = SettingsStore::new(SETTINGS_BASE);
         let settings = store.load(&mut board.store);
         console.set_brightness(settings.brightness);
+        // The volume: the saved one (a blank value reads as the default,
+        // the same as a new console's).
+        console.set_volume(settings.volume());
         // The boot animation: the saved one. With nothing saved the
         // console keeps its own (a new console: FULL, the same as a
         // blank store would say).
@@ -108,6 +111,10 @@ impl<'a> Kept<'a> {
             if store.found() { "saved" } else { "default" }
         );
         board.log.line(&line);
+        #[cfg(feature = "sound")]
+        board
+            .log
+            .line(&format!("settings: volume {}", console.volume()));
         #[cfg(feature = "boot-gather")]
         board.log.line(&format!(
             "settings: boot anim {}",
@@ -133,6 +140,15 @@ impl<'a> Kept<'a> {
         done
     }
 
+    /// `--volume`: this start's sound volume (0 to 5), over the saved
+    /// value, with a log line saying so. Call before the first step. It
+    /// is not saved unless the player changes a setting afterwards.
+    pub fn volume_option(&mut self, board: &mut DesktopBoard, volume: u8) {
+        self.console.set_volume(volume);
+        let line = format!("settings: volume {} (--volume)", self.console.volume());
+        board.log.line(&line);
+    }
+
     /// One console step; then the settings are saved if they are due.
     /// The answer wakes the board in time for a save that waits.
     pub fn step(&mut self, board: &mut DesktopBoard) -> Wake {
@@ -155,7 +171,8 @@ impl<'a> Kept<'a> {
         let new = self
             .store
             .current()
-            .with_brightness(self.console.brightness());
+            .with_brightness(self.console.brightness())
+            .with_volume(self.console.volume());
         #[cfg(feature = "boot-gather")]
         let new = new.with_boot_anim(self.console.boot_anim().byte());
         let line = match self.store.save(&mut board.store, &new) {
@@ -163,8 +180,9 @@ impl<'a> Kept<'a> {
             Ok(Saved::Written { erased }) => {
                 self.saves += 1;
                 format!(
-                    "settings: saved brightness {} (record {} of {}{})",
+                    "settings: saved brightness {} volume {} (record {} of {}{})",
                     new.brightness,
+                    new.volume(),
                     self.store.used(),
                     settings_store::SLOTS,
                     if erased { ", erased a sector" } else { "" }

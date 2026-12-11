@@ -311,7 +311,7 @@ pub fn fly(
     };
     let mut lap_start = 0u32;
     let mut was_carve = 0i8;
-    let mut was_sling = 0u8;
+    let mut was_sling = 0u16;
     while race.tick < 60 * 600 {
         let running = race.phase != Phase::Count || race.tick + 1 >= camber::race::COUNT;
         let ctl = drive(&race, 0, k, &fast);
@@ -327,7 +327,7 @@ pub fn fly(
         while let Some(e) = race.take_ev() {
             match e {
                 Ev::Wall { ship: 0 } => out.walls += 1,
-                Ev::Fell { ship: 0 } => out.falls += 1,
+                Ev::Fell { ship: 0 } | Ev::Out { ship: 0 } => out.falls += 1,
                 _ => {}
             }
         }

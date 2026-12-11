@@ -118,6 +118,8 @@ fn the_window_shows_the_panel_and_takes_keys_and_mouse() {
     // Must be set before SDL starts.
     sdl3::hint::set("SDL_VIDEO_DRIVER", "offscreen");
     sdl3::hint::set("SDL_RENDER_DRIVER", "software");
+    // No sound from a test: SDL's silent stand-in device.
+    sdl3::hint::set("SDL_AUDIO_DRIVER", "dummy");
     let shots = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("window-shots");
     let _ = std::fs::remove_dir_all(&shots);
     let mut win = SimWindow::open(WindowOptions {
@@ -126,6 +128,10 @@ fn the_window_shows_the_panel_and_takes_keys_and_mouse() {
         close_after: Some(Duration::from_secs(5)), // a safety net only
         shots_dir: shots.clone(),
         overlay: false,
+        mute: true,
+        // What this test checks must not depend on a pad plugged into
+        // the PC.
+        gamepads: false,
     })
     .unwrap();
     let queue = win.event_queue().unwrap();

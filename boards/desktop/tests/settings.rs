@@ -1,6 +1,7 @@
-//! The brightness kept in the store: read at start, saved once 2 s after
-//! the player's last change, never written when nothing changed, and
-//! back after a restart on the same store.
+//! The brightness (and, with `sound`, the volume) kept in the store:
+//! read at start, saved once 2 s after the player's last change, never
+//! written when nothing changed, and back after a restart on the same
+//! store.
 
 use console_core::{Console, FRAME_US};
 use desktop_board::board::DesktopBoard;
@@ -77,7 +78,7 @@ fn a_change_is_saved_once_after_the_quiet_time() {
             .log
             .lines
             .iter()
-            .any(|l| l == "settings: saved brightness 3 (record 1 of 256)"),
+            .any(|l| l == "settings: saved brightness 3 volume 4 (record 1 of 256)"),
         "{:?}",
         board.log.lines
     );
@@ -119,4 +120,50 @@ fn the_brightness_is_back_after_a_restart() {
     assert_eq!(board.screen.backlight, Some(156), "from the first picture");
     assert_eq!(saves, 0, "loading writes nothing");
     assert_eq!(board.log.lines[0], "settings: brightness 3 (saved)");
+}
+
+/// Opens the console menu (home), goes down to VOLUME and sets it one
+/// step down (left) at frame 66.
+#[cfg(feature = "sound")]
+const VOLUME_DOWN: &str = "60 press home\n61 release home\n63 press down\n64 release down\n66 press left\n67 release left\n";
+
+#[cfg(feature = "sound")]
+#[test]
+fn the_volume_is_saved_and_back_after_a_restart() {
+    let mut board = Box::new(DesktopBoard::new(None));
+    let (console, saves, _) = run(&mut board, VOLUME_DOWN, 200);
+    assert_eq!((console.volume(), console.brightness()), (3, 4));
+    assert_eq!(saves, 1);
+    assert!(
+        board.log.lines.iter().any(|l| l == "console: volume 3"),
+        "{:?}",
+        board.log.lines
+    );
+    let mut s = SettingsStore::new(SETTINGS_BASE);
+    assert_eq!(s.load(&mut board.store).volume(), 3);
+    let store = std::mem::take(&mut board.store);
+    let mut board = Box::new(DesktopBoard::new(None));
+    board.store = store;
+    let (console, saves, _) = run(&mut board, "", 5);
+    assert_eq!(console.volume(), 3);
+    assert_eq!(saves, 0, "loading writes nothing");
+    assert!(board.log.lines.iter().any(|l| l == "settings: volume 3"));
+}
+
+#[cfg(feature = "sound")]
+#[test]
+fn the_volume_option_wins_over_the_saved_value_and_is_not_saved() {
+    let mut board = Box::new(DesktopBoard::new(None));
+    let mut console = Box::new(Console::new());
+    let mut kept = Kept::start(&mut console, &mut board);
+    kept.volume_option(&mut board, 1);
+    assert_eq!(kept.console.volume(), 1);
+    assert!(!kept.console.take_settings_changed(), "not a player change");
+    assert!(
+        board
+            .log
+            .lines
+            .iter()
+            .any(|l| l == "settings: volume 1 (--volume)")
+    );
 }

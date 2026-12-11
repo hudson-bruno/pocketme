@@ -32,8 +32,13 @@ fn memory_stays_inside_its_budget() {
     println!("  Notices {}", size_of::<Notices>());
     println!("  InputState {}", size_of::<InputState>());
     println!(
-        "  Run {} (a running game; 5,440 of it keep the picture under the overlays)",
-        size_of::<Run>()
+        "  Run {} (a running game; {} of it keep the picture under the overlays)",
+        size_of::<Run>(),
+        if cfg!(feature = "sound") {
+            "6,400"
+        } else {
+            "5,440"
+        }
     );
     println!(
         "Lent RAM home uses: {LENT_BYTES} of {DATA_SLOT_SIZE} bytes \
@@ -43,9 +48,14 @@ fn memory_stays_inside_its_budget() {
     );
     assert!(video <= 40 * 1024, "Video is {video} bytes");
     // A running game: under 5.7 KB (the last input handed to the game,
-    // with four players, is 176 bytes of it).
+    // with four players, is 176 bytes of it). With `sound` the picture
+    // kept under the pause menu has one more line (VOLUME): 960 bytes.
+    #[cfg(not(feature = "sound"))]
+    let run_max = 5760;
+    #[cfg(feature = "sound")]
+    let run_max = 5760 + 960;
     assert!(
-        size_of::<Run>() <= 5760,
+        size_of::<Run>() <= run_max,
         "Run is {} bytes",
         size_of::<Run>()
     );
@@ -54,10 +64,21 @@ fn memory_stays_inside_its_budget() {
     assert!(size_of::<Art>() <= 16, "Art is {} bytes", size_of::<Art>());
     // Home's data fits the game data slot with room to spare.
     assert!(LENT_BYTES <= DATA_SLOT_SIZE as usize / 4);
-    // The console's own state: under 1 KB beside the renderer and the
-    // game's part.
+    // Sound (feature `sound`): the synthesiser with its echo, the bank
+    // lent to the game and the command list.
+    #[cfg(feature = "sound")]
+    let sound = {
+        let s = size_of::<console_core::sound::GameSound>();
+        println!("  GameSound {s} (synthesiser, echo, 4 KB bank)");
+        assert!(s <= 26 * 1024, "GameSound is {s} bytes");
+        s
+    };
+    #[cfg(not(feature = "sound"))]
+    let sound = 0;
+    // The console's own state: under 1 KB beside the renderer, the
+    // game's part and the sound.
     assert!(
-        console <= video + size_of::<Run>() + 1024,
+        console <= video + size_of::<Run>() + sound + 1024,
         "Console is {console} bytes"
     );
 }

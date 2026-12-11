@@ -69,12 +69,16 @@ animation and the game flash parts are each behind a build feature
 RAM, a part that cannot be switched off cannot be measured either: the
 cost of each one is the difference between two builds.
 
-### No root Cargo workspace
+### One root workspace for the PC crates only
 
-Every crate stands alone with its own `Cargo.lock` and is built and
-tested from its own folder. A workspace would pull in the old crates
-and the experiments, and the firmware needs a different toolchain and
-target.
+At first every crate stood alone with its own `Cargo.lock`. Since
+2026-11-24 the root `Cargo.toml` is a workspace for the crates the PC
+check covers (28 today: the simulator, 13 shared crates, the 14 games),
+with one `Cargo.lock`, so their builds are shared and faster. The rest
+stays out on purpose and stands alone: the firmware needs a different
+toolchain and target, a workspace over the experiments and tools would
+pull in the old crates, and `debug-link`, `test-card` and `pad-view`
+use the unpinned toolchain.
 
 ## The picture
 

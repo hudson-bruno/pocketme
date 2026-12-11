@@ -5,11 +5,11 @@
 mod common;
 
 use camber::app::{
-    Backdrop, COL_W, END_Y, Keys, LINE, Log, MAIN_LINES, OPT_LINES, PAUSE_BOX, PAUSE_LINES,
+    Audio, Backdrop, COL_W, END_Y, Keys, LINE, Log, MAIN_LINES, OPT_LINES, PAUSE_BOX, PAUSE_LINES,
     PAUSE_Y, Page, ROW, ROWS_Y, Scene, control, line_at, row_at,
 };
 use camber::race::{Carve, CatchUp, Class, LAPS, Mode, Phase};
-use camber::scene::{Detail, ViewKind};
+use camber::scene::{Detail, SpeedFx, ViewKind};
 use camber::track::TRACKS;
 use common::Driver;
 use game_kit::{Touch, button};
@@ -39,9 +39,19 @@ fn line_y(top: i16, k: u8) -> i16 {
     top + i16::from(k) * LINE + 2
 }
 
-/// The y of the middle of the title's row `k`.
+/// The y of the middle of the title's row `k` (main page).
 fn row_y(k: u8) -> i16 {
-    ROWS_Y + i16::from(k) * ROW + ROW / 2
+    page_y(Page::Main, k)
+}
+
+/// The y of the middle of row `k` on the OPTIONS page.
+fn opt_y(k: u8) -> i16 {
+    page_y(Page::Options, k)
+}
+
+/// The y of the middle of row `k` on `page`.
+fn page_y(page: Page, k: u8) -> i16 {
+    page.top() + i16::from(k) * page.pitch() + page.pitch() / 2
 }
 
 /// The x of a tap on the title's column.
@@ -49,22 +59,33 @@ const COL_X: i16 = 30;
 
 #[test]
 fn menu_lines_are_found_where_they_are_drawn() {
-    for lines in [MAIN_LINES, OPT_LINES] {
+    assert_eq!(
+        (Page::Main.lines(), Page::Options.lines()),
+        (MAIN_LINES, OPT_LINES)
+    );
+    assert_eq!((Page::Main.top(), Page::Main.pitch()), (ROWS_Y, ROW));
+    for page in [Page::Main, Page::Options] {
+        let (lines, top, pitch) = (page.lines(), page.top(), page.pitch());
         for k in 0..lines {
-            assert_eq!(row_at(COL_X, row_y(k), lines), Some(k));
+            assert_eq!(row_at(COL_X, page_y(page, k), page), Some(k));
             // The whole row, from its top to its last line.
-            assert_eq!(row_at(0, ROWS_Y + i16::from(k) * ROW, lines), Some(k));
+            assert_eq!(row_at(0, top + i16::from(k) * pitch, page), Some(k));
             assert_eq!(
-                row_at(COL_W - 1, ROWS_Y + i16::from(k + 1) * ROW - 1, lines),
+                row_at(COL_W - 1, top + i16::from(k + 1) * pitch - 1, page),
                 Some(k)
             );
         }
-        assert_eq!(row_at(COL_X, ROWS_Y - 1, lines), None);
-        assert_eq!(row_at(COL_X, ROWS_Y + i16::from(lines) * ROW, lines), None);
+        assert_eq!(row_at(COL_X, top - 1, page), None);
+        assert_eq!(row_at(COL_X, top + i16::from(lines) * pitch, page), None);
         // Right of the column is the backdrop.
-        assert_eq!(row_at(COL_W, row_y(0), lines), None);
-        // The last row still ends on the screen, above the best lap.
-        assert!(ROWS_Y + i16::from(lines) * ROW <= 109);
+        assert_eq!(row_at(COL_W, page_y(page, 0), page), None);
+        // The last row still ends on the screen: on the main page above
+        // the best lap, on OPTIONS (no best lap there) at the bottom;
+        // the first below the page's heading (its 5 pixels at y 21 or,
+        // closer on OPTIONS, the heading's last line at 24).
+        let end = if page == Page::Main { 109 } else { 121 };
+        assert!(top + i16::from(lines) * pitch <= end);
+        assert!(top >= 25);
     }
     // The column leaves more than half the picture to the backdrop.
     const { assert!(COL_W * 100 / 160 <= 45) };
@@ -144,6 +165,34 @@ fn the_title_menu_works_by_keys() {
     assert_eq!(d.app.race.mode, Mode::Race);
     d.tap(button::A);
     assert_eq!(d.app.opts.backdrop, Backdrop::Ship);
+    // SPEED FX: FULL unless picked less; it goes round.
+    d.tap(button::DOWN);
+    assert_eq!(d.app.opts.fx, SpeedFx::Full);
+    d.tap(button::RIGHT);
+    assert_eq!(d.app.opts.fx, SpeedFx::Off);
+    d.tap(button::LEFT);
+    assert_eq!(d.app.opts.fx, SpeedFx::Full);
+    d.tap(button::LEFT);
+    assert_eq!(d.app.opts.fx, SpeedFx::Light);
+    // MAP: ON unless picked OFF; either way flips it.
+    d.tap(button::DOWN);
+    assert!(d.app.opts.map);
+    d.tap(button::RIGHT);
+    assert!(!d.app.opts.map);
+    d.tap(button::LEFT);
+    assert!(d.app.opts.map);
+    d.tap(button::A);
+    assert!(!d.app.opts.map);
+    // AUDIO: ALL unless picked less; it goes round.
+    d.tap(button::DOWN);
+    assert_eq!(d.app.opts.audio, Audio::All);
+    d.tap(button::RIGHT);
+    assert_eq!(d.app.opts.audio, Audio::Fx);
+    d.tap(button::LEFT);
+    d.tap(button::LEFT);
+    assert_eq!(d.app.opts.audio, Audio::Off);
+    d.tap(button::A);
+    assert_eq!(d.app.opts.audio, Audio::All);
     // BACK, then round: DOWN from BACK is DETAIL, UP from DETAIL is BACK.
     d.tap(button::DOWN);
     assert_eq!(d.app.sel, OPT_LINES - 1);
@@ -216,24 +265,28 @@ fn the_title_menu_works_by_touch() {
     // OPTIONS, and every line there by taps alone, BACK included.
     tap_at(&mut d, COL_X, row_y(4));
     assert_eq!(d.app.page, Page::Options);
-    tap_at(&mut d, COL_X, row_y(0));
+    tap_at(&mut d, COL_X, opt_y(0));
     assert_eq!(d.app.opts.detail, Detail::Low);
-    tap_at(&mut d, COL_X, row_y(1));
+    tap_at(&mut d, COL_X, opt_y(1));
     assert!(!d.app.opts.fast);
-    tap_at(&mut d, COL_X, row_y(2));
+    tap_at(&mut d, COL_X, opt_y(2));
     assert_eq!(d.app.opts.view, ViewKind::Far);
-    tap_at(&mut d, COL_X, row_y(3));
+    tap_at(&mut d, COL_X, opt_y(3));
     assert_eq!(d.app.opts.catchup, CatchUp::Off);
-    tap_at(&mut d, COL_X, row_y(4));
+    tap_at(&mut d, COL_X, opt_y(4));
     assert_eq!(d.app.opts.backdrop, Backdrop::Ship);
-    tap_at(&mut d, COL_X, row_y(4));
+    tap_at(&mut d, COL_X, opt_y(4));
     assert_eq!(d.app.opts.backdrop, Backdrop::Race);
-    tap_at(&mut d, COL_X, row_y(4));
+    tap_at(&mut d, COL_X, opt_y(4));
     assert_eq!(d.app.opts.backdrop, Backdrop::Ship);
-    // A tap below BACK (on the best lap) does nothing.
-    tap_at(&mut d, COL_X, row_y(6));
+    tap_at(&mut d, COL_X, opt_y(5));
+    assert_eq!(d.app.opts.fx, SpeedFx::Off);
+    tap_at(&mut d, COL_X, opt_y(6));
+    assert!(!d.app.opts.map);
+    tap_at(&mut d, COL_X, opt_y(7));
+    assert_eq!(d.app.opts.audio, Audio::Fx);
     assert_eq!(d.app.page, Page::Options);
-    tap_at(&mut d, COL_X, row_y(5));
+    tap_at(&mut d, COL_X, opt_y(8));
     assert_eq!(d.app.page, Page::Main);
     // A tap on PLAY starts; a tap on LEAVE would end the game.
     tap_at(&mut d, COL_X, row_y(0));
@@ -274,6 +327,18 @@ fn the_pause_menu_works_by_keys_and_by_touch() {
     d.tap(button::DOWN);
     d.tap(button::RIGHT);
     assert_eq!(d.app.opts.view, ViewKind::Far);
+    // And SPEED FX.
+    d.tap(button::DOWN);
+    d.tap(button::RIGHT);
+    assert_eq!(d.app.opts.fx, SpeedFx::Off);
+    d.tap(button::LEFT);
+    assert_eq!(d.app.opts.fx, SpeedFx::Full);
+    // And MAP.
+    d.tap(button::DOWN);
+    d.tap(button::RIGHT);
+    assert!(!d.app.opts.map);
+    d.tap(button::A);
+    assert!(d.app.opts.map);
     // B resumes.
     d.tap(button::B);
     assert_eq!(d.app.pause, None);
@@ -284,21 +349,24 @@ fn the_pause_menu_works_by_keys_and_by_touch() {
     assert!(d.app.pause.is_none());
     // RESTART (by touch) starts the race again from the grid.
     tap_at(&mut d, 80, 4);
-    tap_at(&mut d, 80, line_y(PAUSE_Y, 4));
+    tap_at(&mut d, 80, line_y(PAUSE_Y, 6));
     assert_eq!(d.app.pause, None);
     assert_eq!(d.app.race.phase, Phase::Count);
     // (The finger's lift is the first call of the new race.)
     assert!(d.app.race.tick <= 2, "tick {}", d.app.race.tick);
     // TITLE (by keys).
     d.tap(button::START);
-    for _ in 0..5 {
+    for _ in 0..7 {
         d.tap(button::DOWN);
     }
-    assert_eq!(d.app.pause, Some(5));
+    assert_eq!(d.app.pause, Some(7));
     d.tap(button::A);
     assert_eq!(d.app.scene, Scene::Title);
     // The pause panel is where the touch rule says.
     assert!(PAUSE_BOX.0 < 80 && PAUSE_BOX.1 < line_y(PAUSE_Y, 0));
+    // Its last line (5 pixels high) inside it.
+    let last = PAUSE_Y + i16::from(PAUSE_LINES - 1) * LINE + 5;
+    assert!(last + 2 <= PAUSE_BOX.1 + PAUSE_BOX.3 as i16);
 }
 
 #[test]

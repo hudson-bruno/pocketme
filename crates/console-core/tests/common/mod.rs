@@ -152,7 +152,7 @@ pub struct TestBoard {
     #[cfg(feature = "gps")]
     pub gps: board_api::Absent,
     #[cfg(feature = "sound")]
-    pub audio: board_api::Absent,
+    pub audio: board_api::fake::FakeAudio,
 }
 
 impl Board for TestBoard {
@@ -172,7 +172,7 @@ impl Board for TestBoard {
     #[cfg(feature = "gps")]
     type Gps = board_api::Absent;
     #[cfg(feature = "sound")]
-    type Audio = board_api::Absent;
+    type Audio = board_api::fake::FakeAudio;
 
     fn parts(&mut self) -> Parts<'_, Self> {
         self.parts_and_lent().0
@@ -407,7 +407,7 @@ impl Sim {
             #[cfg(feature = "gps")]
             gps: board_api::Absent,
             #[cfg(feature = "sound")]
-            audio: board_api::Absent,
+            audio: board_api::fake::FakeAudio::default(),
         });
         Sim {
             console: Box::new(Console::new()),
@@ -562,6 +562,15 @@ impl Sim {
         self.idle(u64::from(console_core::theme::TOUCH_GRACE));
     }
 
+    /// In the menu over a game, from its first line: DOWN to BACK TO
+    /// HOME (the last line; with the feature `sound` VOLUME comes
+    /// before it).
+    pub fn down_to_quit(&mut self) {
+        for _ in 0..QUIT_LINE {
+            self.tap_button(btn::DOWN);
+        }
+    }
+
     /// Runs past the boot screen (it ends by itself).
     pub fn boot(&mut self) {
         while self.console.page() == console_core::Page::Boot {
@@ -588,6 +597,9 @@ pub fn fingerprint(pixels: &[u16]) -> u64 {
     }
     h
 }
+
+/// The line of BACK TO HOME in the menu over a game (the last).
+pub const QUIT_LINE: usize = console_core::pause::GAME_ITEMS.len() - 1;
 
 /// The right buttons, for short names in tests.
 pub const RIGHT: u32 = btn::RIGHT;

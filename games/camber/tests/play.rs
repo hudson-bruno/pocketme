@@ -38,7 +38,7 @@ fn run_alone(track: u8, class: Class, mode: Mode, seed: u32) -> Tally {
         while let Some(e) = r.take_ev() {
             match e {
                 Ev::Wall { ship } => t.walls[usize::from(ship)] += 1,
-                Ev::Fell { ship } => t.falls[usize::from(ship)] += 1,
+                Ev::Fell { ship } | Ev::Out { ship } => t.falls[usize::from(ship)] += 1,
                 Ev::Boost { ship } => t.boosts[usize::from(ship)] += 1,
                 _ => {}
             }
@@ -75,12 +75,8 @@ fn rivals_finish_every_track_at_every_class() {
                     t.limp_ticks,
                     t.boosts
                 );
-                for i in 0..SHIPS {
-                    assert!(
-                        t.finish[i] > 0,
-                        "{name} {}: ship {i} did not finish",
-                        class.name()
-                    );
+                for (i, &f) in t.finish.iter().enumerate().take(SHIPS) {
+                    assert!(f > 0, "{name} {}: ship {i} did not finish", class.name());
                 }
             }
         }

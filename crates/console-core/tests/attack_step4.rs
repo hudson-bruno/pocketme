@@ -734,7 +734,7 @@ fn tap_notes_in_the_menu_over_a_game_act_once() {
     assert_eq!(count_lines(&sim, "console: game resumed"), 1);
     // BACK TO HOME, only noted, with BOOT noted in the same frame.
     sim.tap_button(HOME);
-    let (x, y) = item(Kind::Game, 2);
+    let (x, y) = item(Kind::Game, common::QUIT_LINE);
     sim.input(Ev::QuickTouch(x, y));
     sim.input(Ev::QuickBoot);
     sim.step_tick();
@@ -781,8 +781,7 @@ fn a_game_started_mid_drag_leaves_a_sane_row() {
     // The finger keeps moving in the game, then BACK TO HOME by pad.
     finger(&mut sim, 60, ROW);
     sim.tap_button(HOME);
-    sim.tap_button(DOWN);
-    sim.tap_button(DOWN);
+    sim.down_to_quit();
     sim.tap_button(SOUTH);
     assert_eq!(sim.console.page(), Page::Home);
     // The row ends the glide the OK started (it was cut short when the
@@ -992,8 +991,7 @@ fn the_step_survives_games_and_menus() {
     sim.tap_button(HOME);
     sim.idle(5);
     sim.tap_button(HOME);
-    sim.tap_button(DOWN);
-    sim.tap_button(DOWN);
+    sim.down_to_quit();
     sim.tap_button(SOUTH);
     sim.idle(5);
     assert_eq!(sim.console.page(), Page::Home);

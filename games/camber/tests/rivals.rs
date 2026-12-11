@@ -7,8 +7,9 @@ mod common;
 
 use camber::fixed::turn;
 use camber::race::{
-    CARVE_BEND, CARVE_HOLD_BEND, CARVE_START_SPEED, Carve, Class, HEAT_3, HOVER, Mode, Phase,
-    REWARD, Race, SHIPS, SKILLS, Ship, TURN_MAX, carve_rate, carve_stick, heat_step, mps,
+    CARVE_BEND, CARVE_HOLD_BEND, CARVE_START_SPEED, CHAIN_TICKS, Carve, Class, HEAT_3, HOVER, Mode,
+    Phase, REWARD, Race, SHIPS, SKILLS, Ship, TURN_MAX, carve_rate, carve_stick, heat_step, mps,
+    pilot_half,
 };
 use camber::scene::{Detail, ViewKind};
 use camber::track::{FM, SEG_BITS, TRACKS};
@@ -47,7 +48,8 @@ fn seen(class: Class) -> Seen {
                     if b.carve != 0 && a.carve == 0 {
                         s.carves += 1;
                     }
-                    if b.sling_step != 0 && b.sling > a.sling {
+                    // The carve's slings (a dive pays by its fall).
+                    if b.sling_step != 0 && b.sling > a.sling && !(a.charge > 0 && b.charge == 0) {
                         s.slings[usize::from(b.sling_step - 1)] += 1;
                     }
                 }
@@ -329,13 +331,15 @@ fn every_ship_gets_the_reward_s_sling_ticks() {
                 for (i, (a, b)) in before.iter().zip(&r.ships).enumerate() {
                     if b.sling_step != 0 && b.sling > a.sling {
                         let k = usize::from(b.sling_step - 1);
-                        // Set at the let-go and counted down once that tick.
-                        assert_eq!(
-                            b.sling,
-                            rw.ticks[k] - 1,
-                            "seed {seed} ship {i} step {}",
-                            b.sling_step
-                        );
+                        // Added at the let-go (up to CHAIN_TICKS) and
+                        // counted down once that tick; a dive's pay adds
+                        // ticks for its charge (tests/dive.rs).
+                        let base = (a.sling + rw.ticks[k]).min(CHAIN_TICKS) - 1;
+                        if a.charge > 0 && b.charge == 0 {
+                            assert!(b.sling >= base && b.sling < CHAIN_TICKS);
+                        } else {
+                            assert_eq!(b.sling, base, "seed {seed} ship {i} step {}", b.sling_step);
+                        }
                         slings[i][k] += 1;
                     }
                 }
@@ -359,7 +363,7 @@ fn every_ship_gets_the_reward_s_sling_ticks() {
 fn a_rival_presses_with_the_stick_in_the_middle_and_holds_by_the_rules() {
     // Let-go reasons: corner ended, inner wall, outer wall, step, stick.
     let mut why = [0u32; 5];
-    let (mut presses, mut holds) = (0u32, 0u32);
+    let (mut presses, mut holds, mut dives) = (0u32, 0u32, 0u32);
     for class in Class::ALL {
         let sk = class.skill();
         for track in 0..TRACKS.len() as u8 {
@@ -371,6 +375,13 @@ fn a_rival_presses_with_the_stick_in_the_middle_and_holds_by_the_rules() {
                         let c = r.drive(i);
                         let plain = r.drive_plain(i);
                         let dir = i32::from(sh.carve);
+                        if c.carve == Carve::Both {
+                            // The dive (L and R together, in the air
+                            // only), not a carve.
+                            assert!(sh.h >= HOVER + FM * 3 / 10, "rival {i} dived on the road");
+                            dives += 1;
+                            continue;
+                        }
                         if dir == 0 {
                             if c.carve != Carve::Off {
                                 presses += 1;
@@ -391,7 +402,7 @@ fn a_rival_presses_with_the_stick_in_the_middle_and_holds_by_the_rules() {
                             continue;
                         }
                         let k = tr.index(sh.s);
-                        let half = tr.at(sh.s).half * 256;
+                        let half = pilot_half(tr.at(sh.s).half * 256);
                         let room = |side: i32| half - sh.x * side;
                         let reasons = [
                             turn(tr.seg(k).yaw, tr.seg(k + 2).yaw) * dir <= CARVE_HOLD_BEND,
@@ -431,6 +442,8 @@ fn a_rival_presses_with_the_stick_in_the_middle_and_holds_by_the_rules() {
         why[0], why[1], why[2], why[3], why[4]
     );
     assert!(presses > 500 && holds > 5_000);
+    eprintln!("dive ticks {dives}");
+    assert!(dives > 0, "the rivals dive");
     assert!(
         why.iter().all(|&n| n > 0),
         "every reason to let go occurs: {why:?}"

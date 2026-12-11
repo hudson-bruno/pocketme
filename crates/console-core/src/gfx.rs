@@ -264,6 +264,25 @@ pub const SUN_ICON: Art = Art {
     ]),
 };
 
+/// A speaker with one sound wave, 8 x 7, one colour (the VOLUME line,
+/// feature `sound`; drawn where the sun of the BRIGHTNESS line is).
+pub const SPEAKER_ICON: Art = Art {
+    w: 8,
+    h: 7,
+    pixels: &art::<56>(&[
+        "...#....", "..##..#.", "####...#", "####...#", "####...#", "..##..#.", "...#....",
+    ]),
+};
+
+/// The same speaker with a cross instead of the wave: the volume is off.
+pub const SPEAKER_OFF_ICON: Art = Art {
+    w: 8,
+    h: 7,
+    pixels: &art::<56>(&[
+        "...#....", "..##....", "####.#.#", "####..#.", "####.#.#", "..##....", "...#....",
+    ]),
+};
+
 /// Places of the few still stars behind the home screen (never moving,
 /// so they cost nothing to send after the first frame).
 pub const STARS: [(i16, i16); 10] = [

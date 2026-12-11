@@ -1,4 +1,4 @@
-//! The contract between the console and a game. Version 3.
+//! The contract between the console and a game. Version 4.
 //!
 //! A game is a separate program. On the chip it is loaded from the SD
 //! card into two fixed places in memory (see [`file`]). In the simulator
@@ -14,7 +14,8 @@
 //!   picture, the palette, the input and a log buffer, and carries the
 //!   time, the frame number and what happened (started, resumed). The
 //!   game writes its wishes back into it (palette changed, a video mode,
-//!   when to wake it).
+//!   when to wake it). From version 4 it also lends a list for sound
+//!   commands and a buffer for the game's sound bank ([`sound`]).
 //! * [`Input`]: once per call, the touch screen plus one [`PlayerInput`]
 //!   (buttons, sticks, triggers, motion) for each of the [`PLAYERS`]
 //!   players.
@@ -42,6 +43,7 @@
 mod call;
 pub mod file;
 mod open;
+pub mod sound;
 
 pub use call::{ExitFn, LiveFrame, PICTURE_BYTES, UpdateFn};
 pub use file::{
@@ -53,11 +55,14 @@ pub use open::{LinkedGame, OpenError, UNWIND_CONSOLE_API, abort_by_panic, no_exi
 /// contract; no game uses it. Version 2 was the first one games were
 /// written against, with one player. Version 3 reshaped [`Input`] to carry
 /// four players ([`PlayerInput`]); every game was rebuilt for it, and the
-/// rule "only grow at the end" holds again from here on.
-pub const API_VERSION: u32 = 3;
+/// rule "only grow at the end" holds again from here on. Version 4 grew
+/// [`GameFrame`] at its end with sound ([`sound`]); version 3 games still
+/// run, silent.
+pub const API_VERSION: u32 = 4;
 
 /// The oldest game version the console still runs. Version 2 games read
-/// the old one-player [`Input`] and are refused.
+/// the old one-player [`Input`] and are refused. Version 3 games run, but
+/// make no sound.
 pub const MIN_GAME_VERSION: u32 = 3;
 
 /// How many players one [`Input`] carries. Player 0 is "player 1" on
@@ -228,6 +233,11 @@ pub mod request {
     /// `ask_hint`, `ask_colour`." Taken after this call returns; the
     /// answer is in `answer` at the next call.
     pub const VIDEO: u32 = 1 << 1;
+    /// "I wrote my sound bank into `bank`: `bank_len` bytes." Version 4.
+    /// The console checks it ([`crate::sound::bank_ok`]) and keeps it
+    /// until the game ends; `bank_len` then reads its length in every
+    /// call, or 0 when it was refused.
+    pub const SOUND_BANK: u32 = 1 << 2;
 }
 
 /// Video modes ([`GameFrame::mode`]). Bit `n` of `offered_modes` is set
@@ -468,6 +478,30 @@ pub struct GameFrame {
     /// Always 0 (keeps the size a multiple of 8). May get a meaning in a
     /// later version.
     pub spare: u16,
+
+    // ---- Version 4: sound ([`sound`]) ----
+    /// A list of `sound_cap` sound commands. The game writes them from
+    /// the first and puts the count in `sound_len`. Null (and `sound_cap`
+    /// 0) when the console makes no sound.
+    pub sound: *mut sound::SoundCmd,
+    /// A buffer of `bank_cap` bytes for the game's sound bank; see
+    /// [`request::SOUND_BANK`]. Null when the console makes no sound.
+    pub bank: *mut u8,
+    /// [`sound::flag`] bits.
+    pub sound_flags: u32,
+    /// Where the console's music player is: `order << 16 | row`, or
+    /// [`sound::NO_MUSIC`] when no song plays.
+    pub music_pos: u32,
+    /// Size of the `sound` list (in commands).
+    pub sound_cap: u16,
+    /// Game writes: commands put in `sound` in this call. The console
+    /// sets 0 before every call.
+    pub sound_len: u16,
+    /// Size of the `bank` buffer in bytes.
+    pub bank_cap: u16,
+    /// Bytes of bank the console holds (0: none). The game writes it
+    /// together with [`request::SOUND_BANK`].
+    pub bank_len: u16,
 }
 
 impl GameFrame {
@@ -507,6 +541,14 @@ impl GameFrame {
             ask_colour: 0,
             answer: 0,
             spare: 0,
+            sound: core::ptr::null_mut(),
+            bank: core::ptr::null_mut(),
+            sound_flags: 0,
+            music_pos: sound::NO_MUSIC,
+            sound_cap: 0,
+            sound_len: 0,
+            bank_cap: 0,
+            bank_len: 0,
         }
     }
 }
@@ -653,7 +695,18 @@ const _: () = {
     assert!(offset_of!(GameFrame, offered_colours) == p + 44);
     assert!(offset_of!(GameFrame, width) == p + 48);
     assert!(offset_of!(GameFrame, spare) == p + 78);
-    assert!(size_of::<GameFrame>() == p + 80); // 104 or 120
+    assert!(offset_of!(GameFrame, sound) == p + 80);
+    assert!(offset_of!(GameFrame, bank) == p + 80 + PTR);
+    let q = p + 80 + 2 * PTR; // after the sound pointers: 112 or 136
+    assert!(offset_of!(GameFrame, sound_flags) == q);
+    assert!(offset_of!(GameFrame, music_pos) == q + 4);
+    assert!(offset_of!(GameFrame, sound_cap) == q + 8);
+    assert!(offset_of!(GameFrame, bank_len) == q + 14);
+    assert!(size_of::<GameFrame>() == q + 16); // 128 or 152
+    assert!(size_of::<GameFrame>().is_multiple_of(8));
+
+    assert!(size_of::<sound::SoundCmd>() == 8);
+    assert!(align_of::<sound::SoundCmd>() == 2);
 
     assert!(offset_of!(PlayerInput, flags) == 12);
     assert!(offset_of!(PlayerInput, left_x) == 16);
@@ -701,10 +754,10 @@ mod tests {
         assert_eq!(f.version, API_VERSION);
         let i = Input::new();
         assert_eq!(i.size, 176);
-        assert_eq!(i.version, 3);
+        assert_eq!(i.version, API_VERSION);
         assert_eq!(i.players, [PlayerInput::NONE; 4]);
         assert_eq!(PlayerInput::NONE, PlayerInput::default());
-        assert_eq!(field_end!(GameFrame, spare), size_of::<GameFrame>());
+        assert_eq!(field_end!(GameFrame, bank_len), size_of::<GameFrame>());
         assert_eq!(field_end!(Input, touch_y), 16);
         assert_eq!(field_end!(PlayerInput, gyro), 40);
         // Player n starts at 16 + 40 n.

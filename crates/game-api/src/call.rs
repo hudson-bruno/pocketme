@@ -164,12 +164,45 @@ impl<'a> LiveFrame<'a> {
             stride: picture::W,
             game_colours: numbers.game_colours.min(256),
             log_cap: log.len().min(usize::from(u16::MAX)) as u16,
+            // No sound unless lent with `with_sound`: never a pointer
+            // from `numbers`.
+            sound: core::ptr::null_mut(),
+            bank: core::ptr::null_mut(),
+            sound_cap: 0,
+            sound_len: 0,
+            bank_cap: 0,
+            bank_len: 0,
             ..numbers
         };
         Some(LiveFrame {
             frame,
             _buffers: PhantomData,
         })
+    }
+
+    /// Lends the game a list for sound commands and the buffer for its
+    /// sound bank (version 4, [`crate::sound`]); without this call the
+    /// frame offers no sound. `bank_len` is the bank the console holds,
+    /// `flags` the [`crate::sound::flag`] bits and `music_pos` where the
+    /// song is. Sizes past 65,535 are cut.
+    pub fn with_sound(
+        mut self,
+        cmds: &'a mut [crate::sound::SoundCmd],
+        bank: &'a mut [u8],
+        bank_len: u16,
+        flags: u32,
+        music_pos: u32,
+    ) -> LiveFrame<'a> {
+        let f = &mut self.frame;
+        f.sound = cmds.as_mut_ptr();
+        f.sound_cap = cmds.len().min(usize::from(u16::MAX)) as u16;
+        f.sound_len = 0;
+        f.bank = bank.as_mut_ptr();
+        f.bank_cap = bank.len().min(usize::from(u16::MAX)) as u16;
+        f.bank_len = bank_len.min(f.bank_cap);
+        f.sound_flags = flags;
+        f.music_pos = music_pos;
+        self
     }
 
     /// The frame as it is now: before a call, what the game will get;

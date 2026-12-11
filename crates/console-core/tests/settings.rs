@@ -286,11 +286,14 @@ fn e_quick_menu_has_shortcuts_and_no_tiles_under_off() {
     assert_eq!(Kind::Home.index_of(pause::Item::Gamepads), None);
     assert_eq!(Kind::Home.index_of(pause::Item::Settings), None);
 
-    // Under Entry::Tiles, HomeSettings has 4 items: Bright, Gamepads, Settings, Close.
+    // Under Entry::Tiles, HomeSettings has 4 items: Bright, Gamepads,
+    // Settings, Close (and VOLUME under Bright with the feature `sound`).
     assert_eq!(
         Kind::HomeSettings.items(),
         &[
             pause::Item::Bright,
+            #[cfg(feature = "sound")]
+            pause::Item::Volume,
             pause::Item::Gamepads,
             pause::Item::Settings,
             pause::Item::Close,
@@ -345,6 +348,68 @@ fn the_brightness_line_changes_the_real_brightness() {
     sim.tap_button(HOME);
     assert!(!open(&sim));
     assert_eq!(sim.console.brightness(), 0);
+}
+
+#[cfg(feature = "sound")]
+#[test]
+fn the_volume_line_changes_the_real_volume_and_shares_the_mute() {
+    use console_core::settings::{MAIN_LINES, MainLine};
+    let row = MAIN_LINES
+        .iter()
+        .position(|&l| l == MainLine::Volume)
+        .unwrap() as u8;
+    let mut sim = home(Entry::Tiles, one_saved());
+    sim.console.set_volume(3);
+    let _ = sim.console.take_settings_changed();
+    open_settings_by_menu(&mut sim);
+    for _ in 0..row {
+        sim.tap_button(DOWN);
+    }
+    sim.tap_button(LEFT);
+    assert_eq!(sim.console.volume(), 2);
+    assert!(sim.console.take_settings_changed());
+    assert!(
+        sim.board
+            .log
+            .lines()
+            .iter()
+            .any(|l| l == "console: volume 2")
+    );
+    sim.tap_button(RIGHT);
+    sim.tap_button(RIGHT);
+    assert_eq!(sim.console.volume(), 4);
+    // Confirm: one up, and from full round to off.
+    sim.tap_button(SOUTH);
+    assert_eq!(sim.console.volume(), 5);
+    sim.tap_button(SOUTH);
+    assert_eq!(sim.console.volume(), 0);
+    sim.tap_button(SOUTH);
+    assert_eq!(sim.console.volume(), 1);
+    // A tap on bar 3 (the third from the left): volume 3.
+    let y = (main_row_y(row) + 8) as u16;
+    sim.tap_at((bright_bar_x(2) + 4) as u16, y);
+    assert_eq!(sim.console.volume(), 3);
+    // The speaker (left of the bars): off, then back to 3.
+    let speaker = (bright_bar_x(0) - 6) as u16;
+    sim.tap_at(speaker, y);
+    assert_eq!(sim.console.volume(), 0);
+    sim.tap_at(speaker, y);
+    assert_eq!(sim.console.volume(), 3);
+    // Off here, back on from the home menu's speaker: the same memory.
+    sim.tap_at(speaker, y);
+    assert_eq!(sim.console.volume(), 0);
+    sim.tap_button(HOME);
+    assert!(!open(&sim));
+    sim.tap_button(HOME);
+    let kind = Kind::HomeSettings;
+    let v = kind.index_of(pause::Item::Volume).unwrap();
+    let my = item_y(kind, v) as u16 + 5;
+    sim.tap_at(console_core::theme::MENU_X as u16 + 8, my);
+    assert_eq!(
+        sim.console.volume(),
+        3,
+        "the step it had before the app muted it"
+    );
 }
 
 // ---- Pairing and forgetting (Player 1 MVP, auto-search) --------------------
@@ -930,27 +995,43 @@ fn every_page_has_a_way_back_by_pad() {
 /// Golden fingerprints of the app's pages: every page reached by pad,
 /// every ending of the board, a board that cannot pair, GAMEPADS states,
 /// and home with placement E (with card, no card, quick menu). Stored in
-/// `tests/data/golden_settings.txt`, and with `boot-gather` in
-/// `tests/data/golden_settings_gather.txt`. When the look changes on
+/// `tests/data/golden_settings.txt`, with `boot-gather` in
+/// `tests/data/golden_settings_gather.txt`, with `sound` (the VOLUME
+/// lines) in `golden_settings_sound.txt` and with both in
+/// `golden_settings_gather_sound.txt`. When the look changes on
 /// purpose, look at the new pictures in the simulator first, then:
 ///
 /// ```text
 /// UPDATE_GOLDEN=1 cargo test --features settings --test settings golden
 /// UPDATE_GOLDEN=1 cargo test --features settings,boot-gather --test settings golden
+/// UPDATE_GOLDEN=1 cargo test --features settings,sound --test settings golden
+/// UPDATE_GOLDEN=1 cargo test --features settings,boot-gather,sound --test settings golden
 /// ```
 mod golden {
     use super::*;
     use common::fingerprint;
 
-    #[cfg(not(feature = "boot-gather"))]
+    // One list per look: the boot animation adds a line to the
+    // SETTINGS page and the menu, and so does the sound (VOLUME).
+    #[cfg(not(any(feature = "boot-gather", feature = "sound")))]
     const FILE: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/data/golden_settings.txt"
     );
-    #[cfg(feature = "boot-gather")]
+    #[cfg(all(feature = "boot-gather", not(feature = "sound")))]
     const FILE: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/data/golden_settings_gather.txt"
+    );
+    #[cfg(all(feature = "sound", not(feature = "boot-gather")))]
+    const FILE: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/golden_settings_sound.txt"
+    );
+    #[cfg(all(feature = "boot-gather", feature = "sound"))]
+    const FILE: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/golden_settings_gather_sound.txt"
     );
 
     /// Lets the picture settle, then names its fingerprint.

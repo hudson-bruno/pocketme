@@ -1,12 +1,14 @@
 //! The console menu, in two kinds:
 //!
 //! - Over a game ([`Kind::Game`]): Home (or the board's BOOT button)
-//!   during a game opens it. RESUME, BRIGHTNESS, BACK TO HOME. The game
-//!   is not called while it shows.
+//!   during a game opens it. RESUME, BRIGHTNESS, BACK TO HOME; with
+//!   feature `sound` also VOLUME under BRIGHTNESS. The game is not
+//!   called while it shows.
 //! - On the home screen ([`Kind::Home`]): the pad's Home button, or a tap
 //!   on the gear at the right end of the bar, opens it. BRIGHTNESS,
-//!   CLOSE; with feature `boot-gather` also the boot animation (BOOT
-//!   ANIM: FULL, SHORT or OFF) between them.
+//!   CLOSE; with feature `sound` VOLUME right under BRIGHTNESS, with
+//!   feature `boot-gather` also the boot animation (BOOT ANIM: FULL,
+//!   SHORT or OFF) before CLOSE.
 //!
 //! Up and down choose, the confirm button (or BOOT) takes the choice, a
 //! touch takes the item touched. Back or Home close the menu, as RESUME
@@ -20,6 +22,13 @@
 //! item and slides sets the step under it. The menu itself does not
 //! light the screen: it changes the step, and the console tells the
 //! board (see `Console::brightness`).
+//!
+//! The VOLUME item (feature `sound`) works the same way with a speaker
+//! and five bars, one per step above off (no bar filled: off). Confirm
+//! from full goes back to off. A touch on the speaker turns the sound
+//! off, and a second one back to the step it had (see
+//! [`update_volume`]). Like the brightness, the menu only changes the
+//! step; the console's sound follows it at once.
 //!
 //! The BOOT ANIM item (feature `boot-gather`) shows its value. Left and
 //! right go to the value before or after; confirm (or BOOT), or a touch
@@ -35,11 +44,15 @@ use console_video::Frame;
 #[cfg(feature = "boot-gather")]
 use crate::boot::Anim;
 use crate::gfx::{self, CX, SUN_ICON};
+#[cfg(feature = "sound")]
+use crate::gfx::{SPEAKER_ICON, SPEAKER_OFF_ICON};
 use crate::input::{Input, act};
 use crate::theme::{
     BRIGHT_STEPS, GOLD, INK, LINE, MENU_BRIGHT_H, MENU_H, MENU_ITEM_H, MENU_PAD, MENU_W, MENU_X,
     MENU_Y, MUTE, PANEL, PAPER,
 };
+#[cfg(feature = "sound")]
+use crate::theme::{VOLUME_DEFAULT, VOLUME_MAX};
 
 /// Which menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +74,9 @@ pub enum Item {
     Resume,
     /// The brightness bars.
     Bright,
+    /// The volume bars (feature `sound`).
+    #[cfg(feature = "sound")]
+    Volume,
     /// End the game and go home.
     Quit,
     /// Close the home screen's menu.
@@ -77,18 +93,38 @@ pub enum Item {
 }
 
 /// The items over a game, top to bottom.
+#[cfg(not(feature = "sound"))]
 pub const GAME_ITEMS: [Item; 3] = [Item::Resume, Item::Bright, Item::Quit];
+/// The items over a game, top to bottom.
+#[cfg(feature = "sound")]
+pub const GAME_ITEMS: [Item; 4] = [Item::Resume, Item::Bright, Item::Volume, Item::Quit];
 /// The items on the home screen, top to bottom.
-#[cfg(not(feature = "boot-gather"))]
+#[cfg(not(any(feature = "boot-gather", feature = "sound")))]
 pub const HOME_ITEMS: [Item; 2] = [Item::Bright, Item::Close];
 /// The items on the home screen, top to bottom.
-#[cfg(feature = "boot-gather")]
+#[cfg(all(feature = "boot-gather", not(feature = "sound")))]
 pub const HOME_ITEMS: [Item; 3] = [Item::Bright, Item::Boot, Item::Close];
+/// The items on the home screen, top to bottom.
+#[cfg(all(feature = "sound", not(feature = "boot-gather")))]
+pub const HOME_ITEMS: [Item; 3] = [Item::Bright, Item::Volume, Item::Close];
+/// The items on the home screen, top to bottom.
+#[cfg(all(feature = "sound", feature = "boot-gather"))]
+pub const HOME_ITEMS: [Item; 4] = [Item::Bright, Item::Volume, Item::Boot, Item::Close];
 /// The items on the home screen with GAMEPADS and SETTINGS shortcuts
 /// (feature `settings`), top to bottom.
-#[cfg(feature = "settings")]
+#[cfg(all(feature = "settings", not(feature = "sound")))]
 pub const HOME_SETTINGS_ITEMS: [Item; 4] =
     [Item::Bright, Item::Gamepads, Item::Settings, Item::Close];
+/// The items on the home screen with GAMEPADS and SETTINGS shortcuts
+/// (feature `settings`), top to bottom.
+#[cfg(all(feature = "settings", feature = "sound"))]
+pub const HOME_SETTINGS_ITEMS: [Item; 5] = [
+    Item::Bright,
+    Item::Volume,
+    Item::Gamepads,
+    Item::Settings,
+    Item::Close,
+];
 
 impl Kind {
     pub const fn items(self) -> &'static [Item] {
@@ -107,11 +143,14 @@ impl Kind {
 }
 
 impl Item {
-    /// Its words (the BRIGHTNESS item shows a sun instead).
+    /// Its words (the BRIGHTNESS item shows a sun instead, VOLUME a
+    /// speaker).
     pub const fn label(self) -> &'static str {
         match self {
             Item::Resume => "RESUME",
             Item::Bright => "BRIGHTNESS",
+            #[cfg(feature = "sound")]
+            Item::Volume => "VOLUME",
             Item::Quit => "BACK TO HOME",
             Item::Close => "CLOSE",
             #[cfg(feature = "boot-gather")]
@@ -127,6 +166,8 @@ impl Item {
     pub const fn h(self) -> u16 {
         match self {
             Item::Bright => MENU_BRIGHT_H,
+            #[cfg(feature = "sound")]
+            Item::Volume => MENU_BRIGHT_H,
             _ => MENU_ITEM_H,
         }
     }
@@ -224,6 +265,37 @@ pub fn step_at(x: u16) -> Option<u8> {
     Some((i as u8).min(BRIGHT_STEPS - 1))
 }
 
+// The VOLUME item's five bars sit where the BRIGHTNESS item's do.
+#[cfg(feature = "sound")]
+const _: () = assert!(VOLUME_MAX == BRIGHT_STEPS);
+
+/// The volume whose bar is under picture column `x`: bar `i` is volume
+/// `i + 1`. `None` left of the bars (on the speaker).
+#[cfg(feature = "sound")]
+pub fn volume_at(x: u16) -> Option<u8> {
+    step_at(x).map(|i| (i + 1).min(VOLUME_MAX))
+}
+
+/// The two values the menus change: the brightness step (0 dimmest ..
+/// `BRIGHT_STEPS - 1`), the volume (0 off .. `VOLUME_MAX`) and, for the
+/// speaker's mute and unmute, the volume a second touch brings back
+/// (0: none kept). Without feature `sound` only `bright` is used.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Levels {
+    pub bright: u8,
+    pub vol: u8,
+    pub unmute: u8,
+}
+
+/// [`update`] and, with feature `sound`, [`update_volume`] for the same
+/// input.
+pub fn update_levels(kind: Kind, sel: &mut u8, lv: &mut Levels, input: &Input) -> Choice {
+    let c = update(kind, sel, &mut lv.bright, input);
+    #[cfg(feature = "sound")]
+    update_volume(kind, *sel, &mut lv.vol, &mut lv.unmute, input);
+    c
+}
+
 /// One frame of the menu. `sel` is the item chosen so far; `step` the
 /// brightness step (0 dimmest .. `BRIGHT_STEPS - 1`), changed here when
 /// the player changes it.
@@ -242,6 +314,12 @@ pub fn update(kind: Kind, sel: &mut u8, step: &mut u8, input: &Input) -> Choice 
     }
     *sel = (*sel).min(last);
     let on_bright = |s: u8| items[usize::from(s)] == Item::Bright;
+    // The VOLUME item changes in `update_volume`; a touch on it only
+    // chooses it here.
+    #[cfg(feature = "sound")]
+    let on_bars = |s: u8| on_bright(s) || items[usize::from(s)] == Item::Volume;
+    #[cfg(not(feature = "sound"))]
+    let on_bars = on_bright;
     if on_bright(*sel) {
         if input.acts & act::LEFT != 0 {
             *step = step.saturating_sub(1);
@@ -255,9 +333,11 @@ pub fn update(kind: Kind, sel: &mut u8, step: &mut u8, input: &Input) -> Choice 
         && let Some(i) = item_at(kind, x, y)
     {
         *sel = i as u8;
-        if on_bright(*sel) {
+        if on_bars(*sel) {
             // A bar sets its step. The sun only chooses the line.
-            if let Some(s) = step_at(x) {
+            if on_bright(*sel)
+                && let Some(s) = step_at(x)
+            {
                 *step = s;
             }
             take = false;
@@ -287,12 +367,69 @@ pub fn update(kind: Kind, sel: &mut u8, step: &mut u8, input: &Input) -> Choice 
         // Its value changes in `update_boot`.
         #[cfg(feature = "boot-gather")]
         Item::Boot => Choice::Stay,
+        // Its value changes in `update_volume`.
+        #[cfg(feature = "sound")]
+        Item::Volume => Choice::Stay,
         Item::Bright => {
             // Confirm (or BOOT) on the bars: one step up, then round.
             *step = if *step >= top { 0 } else { *step + 1 };
             Choice::Stay
         }
     }
+}
+
+/// The VOLUME item's change, after [`update`] for the same input
+/// (feature `sound`; `sel` is the item chosen after it). `vol` is the
+/// volume (0 off .. `VOLUME_MAX`); `unmute` the one a touch on the
+/// speaker brings back (0: none kept, then `VOLUME_DEFAULT`).
+///
+/// While the item is chosen: left and right one step down or up (no
+/// wrap); confirm (or BOOT) one up, from full back to off; a touch on a
+/// bar sets its volume, a finger sliding from the item the volume under
+/// it; a touch on the speaker turns the sound off (keeping the volume in
+/// `unmute`) or, when off, back on.
+#[cfg(feature = "sound")]
+pub fn update_volume(kind: Kind, sel: u8, vol: &mut u8, unmute: &mut u8, input: &Input) {
+    let items = kind.items();
+    if items.get(usize::from(sel)) != Some(&Item::Volume) {
+        return;
+    }
+    if input.acts & (act::BACK | act::HOME) != 0 {
+        return;
+    }
+    if input.acts & act::LEFT != 0 {
+        *vol = vol.saturating_sub(1);
+    }
+    if input.acts & act::RIGHT != 0 {
+        *vol = (*vol + 1).min(VOLUME_MAX);
+    }
+    if input.acts & act::OK != 0 {
+        *vol = if *vol >= VOLUME_MAX { 0 } else { *vol + 1 };
+    }
+    let on_item = |x: u16, y: u16| item_at(kind, x, y).is_some_and(|i| items[i] == Item::Volume);
+    if let Some((x, y)) = input.down
+        && on_item(x, y)
+    {
+        match volume_at(x) {
+            Some(v) => *vol = v,
+            // The speaker: off, or back on.
+            None if *vol > 0 => {
+                *unmute = *vol;
+                *vol = 0;
+            }
+            None => {
+                *vol = if *unmute > 0 { *unmute } else { VOLUME_DEFAULT };
+            }
+        }
+    }
+    if let (Some(d), Some((x, _))) = (input.drag, input.touch)
+        && on_item(d.from.0, d.from.1)
+        && let Some(v) = volume_at(x)
+    {
+        *vol = v;
+    }
+    *vol = (*vol).min(VOLUME_MAX);
+    *unmute = (*unmute).min(VOLUME_MAX);
 }
 
 /// The BOOT ANIM item's change, after [`update`] for the same input
@@ -335,28 +472,43 @@ pub const fn boot_text(anim: Anim) -> &'static str {
 }
 
 /// Draws the menu (only inside its box: `MENU_X`, [`box_y`], `MENU_W`,
-/// [`box_h`]). `step` is the brightness step in use.
-pub fn draw(f: &mut Frame, kind: Kind, sel: u8, step: u8) {
-    draw_items(f, kind, sel, step, "");
+/// [`box_h`]). `lv` holds the brightness step and volume in use.
+pub fn draw(f: &mut Frame, kind: Kind, sel: u8, lv: &Levels) {
+    draw_items(f, kind, sel, lv, "");
 }
 
 /// The home screen's menu with the BOOT ANIM item showing `anim`
 /// (feature `boot-gather`).
 #[cfg(feature = "boot-gather")]
-pub fn draw_home(f: &mut Frame, sel: u8, step: u8, anim: Anim) {
-    draw_items(f, Kind::Home, sel, step, boot_text(anim));
+pub fn draw_home(f: &mut Frame, sel: u8, lv: &Levels, anim: Anim) {
+    draw_items(f, Kind::Home, sel, lv, boot_text(anim));
 }
 
 /// The home screen's menu of kind `kind` (feature `settings`: plain
 /// or with the SETTINGS line), with the BOOT ANIM item's words `boot`
 /// (empty without `boot-gather`).
 #[cfg(feature = "settings")]
-pub fn draw_home_kind(f: &mut Frame, kind: Kind, sel: u8, step: u8, boot: &str) {
-    draw_items(f, kind, sel, step, boot);
+pub fn draw_home_kind(f: &mut Frame, kind: Kind, sel: u8, lv: &Levels, boot: &str) {
+    draw_items(f, kind, sel, lv, boot);
+}
+
+/// Five growing bars on an item's line at `y`, the first `filled` of
+/// them filled.
+fn draw_bars(f: &mut Frame, y: i16, filled: u8, on: bool) {
+    let (full, empty) = if on { (INK, INK) } else { (PAPER, LINE) };
+    for b in 0..BRIGHT_STEPS {
+        let (x, bh) = (bar_x(b), bar_h(b));
+        let top = y + 10 - bh as i16;
+        if b < filled {
+            f.rect(x, top, BAR_W, bh, full);
+        } else {
+            f.outline(x, top, BAR_W, bh, empty);
+        }
+    }
 }
 
 /// [`draw`], with `_boot` the BOOT ANIM item's words.
-fn draw_items(f: &mut Frame, kind: Kind, sel: u8, step: u8, _boot: &str) {
+fn draw_items(f: &mut Frame, kind: Kind, sel: u8, lv: &Levels, _boot: &str) {
     let (y0, h) = (box_y(kind), box_h(kind));
     f.rect(MENU_X, y0, MENU_W, h, INK);
     f.rect(MENU_X + 1, y0 + 1, MENU_W - 2, h - 2, PANEL);
@@ -366,22 +518,21 @@ fn draw_items(f: &mut Frame, kind: Kind, sel: u8, step: u8, _boot: &str) {
         if on {
             f.rect(MENU_X + 3, y, MENU_W - 6, item.h(), GOLD);
         }
-        if item == Item::Bright {
-            let (sun, full, empty) = if on {
-                (INK, INK, INK)
+        let icon = if on { INK } else { MUTE };
+        #[cfg(feature = "sound")]
+        if item == Item::Volume {
+            let speaker = if lv.vol == 0 {
+                SPEAKER_OFF_ICON
             } else {
-                (MUTE, PAPER, LINE)
+                SPEAKER_ICON
             };
-            SUN_ICON.draw(f, MENU_X + 6, y + 2, 1, SUN_ICON.h, sun);
-            for b in 0..BRIGHT_STEPS {
-                let (x, bh) = (bar_x(b), bar_h(b));
-                let top = y + 10 - bh as i16;
-                if b <= step {
-                    f.rect(x, top, BAR_W, bh, full);
-                } else {
-                    f.outline(x, top, BAR_W, bh, empty);
-                }
-            }
+            speaker.draw(f, MENU_X + 6, y + 2, 1, speaker.h, icon);
+            draw_bars(f, y, lv.vol, on);
+            continue;
+        }
+        if item == Item::Bright {
+            SUN_ICON.draw(f, MENU_X + 6, y + 2, 1, SUN_ICON.h, icon);
+            draw_bars(f, y, lv.bright + 1, on);
         } else {
             let c = if on { INK } else { PAPER };
             let text = match item {
@@ -423,15 +574,15 @@ mod tests {
             Choice::Stay
         );
         assert_eq!(sel, 1);
-        assert_eq!(
-            update(g, &mut sel, &mut step, &acts(act::DOWN)),
-            Choice::Stay
-        );
-        assert_eq!(
-            update(g, &mut sel, &mut step, &acts(act::DOWN)),
-            Choice::Stay
-        );
-        assert_eq!(sel, 2, "stops at the last item");
+        for _ in 0..g.items().len() {
+            assert_eq!(
+                update(g, &mut sel, &mut step, &acts(act::DOWN)),
+                Choice::Stay
+            );
+        }
+        let last = g.items().len() as u8 - 1;
+        assert_eq!(sel, last, "stops at the last item");
+        assert_eq!(g.index_of(Item::Quit), Some(usize::from(last)));
         assert_eq!(update(g, &mut sel, &mut step, &acts(act::OK)), Choice::Home);
         sel = 1;
         assert_eq!(
@@ -442,7 +593,7 @@ mod tests {
             update(g, &mut sel, &mut step, &acts(act::BACK)),
             Choice::Resume
         );
-        sel = 2;
+        sel = last;
         assert_eq!(
             update(g, &mut sel, &mut step, &acts(act::HOME)),
             Choice::Resume
@@ -488,7 +639,8 @@ mod tests {
         let (mut sel, mut step) = (0, 4);
         let g = Kind::Game;
         let t = |i: usize| down(80, item_y(g, i) + 2);
-        assert_eq!(update(g, &mut sel, &mut step, &t(2)), Choice::Home);
+        let quit = g.index_of(Item::Quit).unwrap();
+        assert_eq!(update(g, &mut sel, &mut step, &t(quit)), Choice::Home);
         assert_eq!(update(g, &mut sel, &mut step, &t(0)), Choice::Resume);
         let above = down(80, MENU_Y + 1);
         assert_eq!(update(g, &mut sel, &mut step, &above), Choice::Stay);
@@ -570,6 +722,134 @@ mod tests {
         let right = bar_x(BRIGHT_STEPS - 1) + BAR_W as i16;
         assert!(right <= MENU_X + MENU_W as i16 - 5);
         assert!(bar_x(0) > MENU_X + 6 + SUN_ICON.w as i16);
+        #[cfg(feature = "sound")]
+        assert!(bar_x(0) > MENU_X + 6 + SPEAKER_ICON.w as i16);
+    }
+
+    #[cfg(feature = "sound")]
+    mod volume {
+        use super::*;
+
+        /// One frame of the menu with both updates, as the console runs
+        /// them.
+        fn run(kind: Kind, sel: &mut u8, lv: &mut Levels, input: &Input) -> Choice {
+            update_levels(kind, sel, lv, input)
+        }
+
+        fn lv(vol: u8) -> Levels {
+            Levels {
+                bright: 2,
+                vol,
+                unmute: 0,
+            }
+        }
+
+        #[test]
+        fn the_volume_line_is_under_the_brightness_in_every_menu() {
+            for k in [
+                Kind::Game,
+                Kind::Home,
+                #[cfg(feature = "settings")]
+                Kind::HomeSettings,
+            ] {
+                let b = k.index_of(Item::Bright).unwrap();
+                assert_eq!(k.index_of(Item::Volume), Some(b + 1), "{k:?}");
+            }
+            assert_eq!(box_h(Kind::Game), MENU_H);
+        }
+
+        #[test]
+        fn left_right_and_confirm_change_only_the_volume() {
+            let g = Kind::Game;
+            let v = g.index_of(Item::Volume).unwrap() as u8;
+            let (mut sel, mut l) = (v, lv(4));
+            run(g, &mut sel, &mut l, &acts(act::LEFT));
+            assert_eq!(l, lv(3));
+            for _ in 0..9 {
+                run(g, &mut sel, &mut l, &acts(act::LEFT));
+            }
+            assert_eq!(l.vol, 0, "never below off");
+            for _ in 0..9 {
+                run(g, &mut sel, &mut l, &acts(act::RIGHT));
+            }
+            assert_eq!(l.vol, VOLUME_MAX, "never above full");
+            let mut seen = [0; 7];
+            for s in &mut seen {
+                assert_eq!(run(g, &mut sel, &mut l, &acts(act::OK)), Choice::Stay);
+                *s = l.vol;
+            }
+            assert_eq!(seen, [0, 1, 2, 3, 4, 5, 0], "confirm goes up and round");
+            assert_eq!(l.bright, 2, "the brightness is not touched");
+            // Another line chosen: the volume stays.
+            let mut sel = g.index_of(Item::Bright).unwrap() as u8;
+            let mut l = lv(3);
+            run(g, &mut sel, &mut l, &acts(act::LEFT));
+            assert_eq!((l.bright, l.vol), (1, 3));
+        }
+
+        #[test]
+        fn a_touch_on_a_bar_sets_its_volume_and_the_speaker_mutes() {
+            let g = Kind::Game;
+            let v = g.index_of(Item::Volume).unwrap();
+            let y = item_y(g, v) + 5;
+            for b in 0..VOLUME_MAX {
+                for x in [bar_x(b), bar_x(b) + BAR_W as i16 - 1] {
+                    let (mut sel, mut l) = (0, lv(0));
+                    let c = run(g, &mut sel, &mut l, &down(x as u16, y));
+                    assert_eq!((c, usize::from(sel), l.vol), (Choice::Stay, v, b + 1));
+                    assert_eq!(l.bright, 2);
+                }
+            }
+            // The speaker: off, then back to the volume it had.
+            let speaker = down((MENU_X + 8) as u16, y);
+            let (mut sel, mut l) = (0, lv(3));
+            run(g, &mut sel, &mut l, &speaker);
+            assert_eq!((l.vol, l.unmute), (0, 3));
+            run(g, &mut sel, &mut l, &speaker);
+            assert_eq!(l.vol, 3);
+            // Off with nothing kept: back to the default.
+            let mut l = lv(0);
+            run(g, &mut sel, &mut l, &speaker);
+            assert_eq!(l.vol, VOLUME_DEFAULT);
+        }
+
+        #[test]
+        fn a_finger_sliding_on_the_volume_bars_sets_the_volume_under_it() {
+            let g = Kind::Game;
+            let v = g.index_of(Item::Volume).unwrap();
+            let y = (item_y(g, v) + 5) as u16;
+            let (mut sel, mut l) = (v as u8, lv(1));
+            let slide = Input {
+                touch: Some((bar_x(3) as u16 + 2, y + 30)),
+                drag: Some(Drag {
+                    from: (bar_x(0) as u16, y),
+                    dx: 40,
+                    dy: 0,
+                }),
+                ..Input::default()
+            };
+            run(g, &mut sel, &mut l, &slide);
+            assert_eq!(l.vol, 4);
+            // Sliding onto the speaker changes nothing.
+            let onto = Input {
+                touch: Some(((MENU_X + 8) as u16, y)),
+                ..slide
+            };
+            run(g, &mut sel, &mut l, &onto);
+            assert_eq!(l.vol, 4);
+        }
+
+        #[test]
+        fn back_closes_the_menu_without_a_change() {
+            let g = Kind::Game;
+            let v = g.index_of(Item::Volume).unwrap() as u8;
+            let (mut sel, mut l) = (v, lv(3));
+            assert_eq!(
+                run(g, &mut sel, &mut l, &acts(act::BACK | act::LEFT)),
+                Choice::Resume
+            );
+            assert_eq!(l.vol, 3);
+        }
     }
 
     #[cfg(feature = "boot-gather")]
@@ -578,7 +858,10 @@ mod tests {
         let h = Kind::Home;
         let boot = h.index_of(Item::Boot).unwrap() as u8;
         let bright = h.index_of(Item::Bright).unwrap() as u8;
+        #[cfg(not(feature = "sound"))]
         assert_eq!(boot, bright + 1, "under the brightness");
+        #[cfg(feature = "sound")]
+        assert_eq!(boot, bright + 2, "under the brightness and the volume");
         assert_eq!(
             h.index_of(Item::Boot),
             h.index_of(Item::Close).map(|c| c - 1)

@@ -1,5 +1,6 @@
-//! The console's settings in flash: the brightness step and the boot
-//! animation now, with room for more small values later.
+//! The console's settings in flash: the brightness step, the boot
+//! animation and the sound volume now, with room for more small values
+//! later.
 //!
 //! Two sectors of a [`Store`] (8 KB) hold small records, 16 bytes each,
 //! written one after the other. A change adds one record; nothing is
@@ -25,8 +26,9 @@
 //!         skipped, but their sequence numbers count.
 //! 5..12   seven one-byte values; 0xFF = not set (the default).
 //!         5: brightness step. 6: boot animation (0 full, 1 short,
-//!         2 off; 0xFF or another value reads as full). 7..12: not used
-//!         yet, kept as they are.
+//!         2 off; 0xFF or another value reads as full). 7: sound
+//!         volume (0 off .. 5 full; 0xFF or a value above 5 reads as
+//!         4). 8..12: not used yet, kept as they are.
 //! 12..16  CRC-32 of bytes 0..12, xor [`SALT`]
 //! ```
 //!
@@ -69,6 +71,13 @@ pub const BOOT_ANIM_OFF: u8 = 2;
 /// The highest boot animation value; larger stored values read as
 /// [`BOOT_ANIM_FULL`].
 pub const BOOT_ANIM_MAX: u8 = BOOT_ANIM_OFF;
+/// The loudest sound volume ([`Settings::volume`]: 0 is off, 5 full),
+/// as console-core's `theme::VOLUME_MAX`; kept in step by hand.
+pub const VOLUME_MAX: u8 = 5;
+/// The volume of a console with nothing stored, as console-core's
+/// `theme::VOLUME_DEFAULT`; kept in step by hand. A blank value or one
+/// above [`VOLUME_MAX`] reads as this.
+pub const VOLUME_DEFAULT: u8 = 4;
 /// Value bytes in a record.
 pub const VALUES: usize = 7;
 /// Tries of one save: a slot that does not read back as written (a worn
@@ -133,6 +142,31 @@ impl Settings {
         };
         if anim != self.boot_anim() {
             self.others[0] = anim;
+        }
+        self
+    }
+
+    /// The sound volume, 0 (off) to [`VOLUME_MAX`] (full). Nothing
+    /// stored (a record from before this value, or none) or a value
+    /// above [`VOLUME_MAX`] reads as [`VOLUME_DEFAULT`].
+    pub const fn volume(&self) -> u8 {
+        match self.others[1] {
+            v if v <= VOLUME_MAX => v,
+            _ => VOLUME_DEFAULT,
+        }
+    }
+
+    /// These settings with another volume (above [`VOLUME_MAX`] counts
+    /// as full). The same value as now changes nothing, so a blank value
+    /// stays blank (and a save writes no new record for it).
+    pub const fn with_volume(mut self, volume: u8) -> Settings {
+        let volume = if volume > VOLUME_MAX {
+            VOLUME_MAX
+        } else {
+            volume
+        };
+        if volume != self.volume() {
+            self.others[1] = volume;
         }
         self
     }

@@ -14,8 +14,11 @@ path = "src/main.rs"
 # The window is on by default. It needs the SDL3 library on the PC.
 # `--no-default-features` builds with no outside library at all; the
 # program then runs with no window only.
-default    = ["window", "boot-gather", "settings"]
-window     = ["dep:sdl3"]
+default    = ["window", "boot-gather", "settings", "sound"]
+# The window also takes real gamepads through SDL's gamepad part (sdl3's
+# `hidapi` switch only opens up the pads' motion sensors in the Rust
+# wrapper; it adds no library).
+window     = ["dep:sdl3", "sdl3/hidapi"]
 # The GATHER boot animation and its BOOT ANIM setting (crates/console-core,
 # feature `boot-gather`; off there by default, on here so it can be seen
 # and tried). `--boot full|short|off` picks it for one run.
@@ -30,7 +33,11 @@ boot-gather = ["console-core/boot-gather"]
 # what the stand-in radio does. `--no-default-features` leaves it out.
 settings = ["console-core/settings"]
 # Optional parts, passed on to the console and the board layer. The
-# desktop board gives each one as "absent" for now.
+# desktop board gives the radio and GPS parts as "absent"; `sound` is real
+# (on by default): the console's synthesiser plays the games' sound, the
+# window sends it to the PC's speakers (F2: off or on), `--wav` saves a
+# run's sound. It needs no outside library; only the window's speakers
+# come from SDL3.
 bt-classic = ["board-api/bt-classic", "console-core/bt-classic", "settings-store/bt-classic"]
 passby     = ["board-api/passby", "console-core/passby", "settings-store/passby"]
 gps        = ["board-api/gps", "console-core/gps", "settings-store/gps"]

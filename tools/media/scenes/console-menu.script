@@ -1,5 +1,6 @@
 # The console's own menu, opened with the home button on the home screen:
-# the brightness steps and the BOOT ANIM setting.
+# the brightness steps and the BOOT ANIM setting (the VOLUME line under
+# BRIGHTNESS is left as it is).
 # Run: --boot full --fps 30 --frames 330
 #
 # --boot full so the menu's BOOT ANIM line shows the default value, FULL.
@@ -7,9 +8,10 @@
 # 81-109:  the home screen stands still
 110 press home
 111 release home
-# 111: the console menu: brightness (sun and five bars, all lit), BOOT ANIM:
-#      FULL, CLOSE; the gear at the right end of the bottom bar is lit.
-#      BRIGHTNESS is chosen.
+# 111: the console menu: brightness (sun and five bars, all lit), volume
+#      (speaker and five bars, four lit), BOOT ANIM: FULL, CLOSE; the
+#      gear at the right end of the bottom bar is lit. BRIGHTNESS is
+#      chosen.
 # 135-171: left three times (five bars to two), then right three times
 #          (back to five)
 135 press left
@@ -24,9 +26,12 @@
 190 release right
 201 press right
 202 release right
-# 220: down to BOOT ANIM; OK three times: SHORT, OFF, FULL again
+# 220, 228: down past VOLUME to BOOT ANIM; OK three times: SHORT, OFF,
+#      FULL again
 220 press down
 221 release down
+228 press down
+229 release down
 236 press south
 237 release south
 252 press south

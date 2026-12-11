@@ -455,8 +455,8 @@ fn the_boot_button_opens_the_menu_and_a_tap_chooses() {
     sim.input(Ev::Boot(false));
     sim.idle(1);
     assert!(sim.console.game().paused());
-    // "BACK TO HOME" is the third item.
-    let y = pause::item_y(pause::Kind::Game, 2) as u16 + 2;
+    // "BACK TO HOME" is the last item.
+    let y = pause::item_y(pause::Kind::Game, common::QUIT_LINE) as u16 + 2;
     sim.tap_at(80, y);
     assert_eq!(sim.console.page(), Page::Home);
     assert_eq!(EXITS.with(|e| e.borrow().clone()), vec![Exit::Player]);
@@ -468,8 +468,13 @@ fn back_to_home_calls_exit_and_ends_the_game() {
     sim.tap_button(HOME);
     sim.tap_button(DOWN);
     assert_eq!(sim.console.game().menu_item(), 1);
-    sim.tap_button(DOWN);
-    assert_eq!(sim.console.game().menu_item(), 2);
+    for _ in 1..common::QUIT_LINE {
+        sim.tap_button(DOWN);
+    }
+    assert_eq!(
+        usize::from(sim.console.game().menu_item()),
+        common::QUIT_LINE
+    );
     sim.tap_button(UP);
     sim.tap_button(DOWN);
     sim.tap_button(SOUTH);
@@ -567,8 +572,7 @@ fn home_after_a_game_is_the_same_as_before_it() {
     sim.idle(3);
     // Back to home through the pause menu (no notice on that way).
     sim.tap_button(HOME);
-    sim.tap_button(DOWN);
-    sim.tap_button(DOWN); // past BRIGHTNESS to BACK TO HOME
+    sim.down_to_quit();
     sim.tap_button(SOUTH);
     assert_eq!(sim.console.page(), Page::Home);
     sim.idle(30);
@@ -772,8 +776,7 @@ fn an_older_game_table_runs_and_has_no_exit() {
     let mut sim = start(blocks(entry_older));
     assert_eq!(sim.console.page(), Page::Game);
     sim.tap_button(HOME);
-    sim.tap_button(DOWN);
-    sim.tap_button(DOWN); // past BRIGHTNESS to BACK TO HOME
+    sim.down_to_quit();
     sim.tap_button(SOUTH);
     assert_eq!(sim.console.page(), Page::Home);
     assert!(
@@ -790,8 +793,7 @@ fn a_newer_game_table_runs_with_what_this_console_knows() {
     sim.idle(2);
     assert!(raw_calls().len() >= 3);
     sim.tap_button(HOME);
-    sim.tap_button(DOWN);
-    sim.tap_button(DOWN); // past BRIGHTNESS to BACK TO HOME
+    sim.down_to_quit();
     sim.tap_button(SOUTH);
     assert_eq!(EXITS.with(|e| e.borrow().clone()), vec![Exit::Other(99)]);
 }

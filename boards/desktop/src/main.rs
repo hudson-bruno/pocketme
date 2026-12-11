@@ -29,6 +29,8 @@ NO-WINDOW OPTIONS
   --png FILE       also save the last picture as FILE
   --prints         print a fingerprint of the picture after every frame
   --trace          print what was sent to the panel, frame by frame
+  --wav FILE       builds with `sound`: save the whole run's sound as a
+                   WAV file (16-bit mono, 22,050 a second)
 
 WINDOW OPTIONS
   --scale N        window size: 320x240 times N, 1 to 6 (default 3)
@@ -36,6 +38,8 @@ WINDOW OPTIONS
                    take the keyboard; saves what the window showed last as
                    window-last.png in the --out folder
   --overlay        start with the overlay on (F1 switches it)
+  --mute           builds with `sound`: start with the sound off (F2
+                   switches it)
 
 BOTH
   --fps 30|60      ticks a second of simulated time (default 30)
@@ -43,12 +47,17 @@ BOTH
                    (default: the sample card that comes with the simulator)
   --no-card        no SD card in the slot
   --store FILE     keep the saved settings in FILE (default: memory only);
-                   the brightness is saved 2 s after the last change
+                   the brightness and the volume are saved 2 s after
+                   the last change
   --boot full|short|off
                    how the GATHER boot animation plays in this run (default:
                    the saved setting, FULL when none; the BOOT ANIM line in
                    the console menu changes it too). Builds without the
                    `boot-gather` feature have only the plain boot screen
+  --volume N       builds with `sound`: the console's volume in this run,
+                   0 (off) to 5 (full) (default: the saved setting, 4 when
+                   none; the VOLUME line in the console menu changes it
+                   too). F2 in the window mutes the PC's speakers only
   --link ADDR      the debug link on a local TCP address, e.g. 127.0.0.1:7000
   --settings-entry tiles|on|off
                    builds with the `settings` feature only: where the
@@ -120,12 +129,15 @@ struct Options {
     png: Option<PathBuf>,
     prints: bool,
     trace: bool,
+    wav: Option<PathBuf>,
+    mute: bool,
     scale: u32,
     close_after: Option<f64>,
     overlay: bool,
     card: Option<PathBuf>,
     store: Option<PathBuf>,
     boot: Option<Boot>,
+    volume: Option<u8>,
     link: Option<String>,
     quiet: bool,
     /// The settings app (feature `settings`): the way in and the
@@ -147,12 +159,15 @@ fn parse_args(args: &[String]) -> Result<Option<Options>, String> {
         png: None,
         prints: false,
         trace: false,
+        wav: None,
+        mute: false,
         scale: 3,
         close_after: None,
         overlay: false,
         card: Some(PathBuf::from(SAMPLE_CARD)),
         store: None,
         boot: None,
+        volume: None,
         link: None,
         quiet: false,
         settings_entry: None,
@@ -188,6 +203,19 @@ fn parse_args(args: &[String]) -> Result<Option<Options>, String> {
             "--png" => o.png = Some(PathBuf::from(value()?)),
             "--prints" => o.prints = true,
             "--trace" => o.trace = true,
+            "--wav" | "--mute" | "--volume" if !cfg!(feature = "sound") => {
+                return Err(format!(
+                    "{arg}: this build has no sound (built without `sound`)"
+                ));
+            }
+            "--wav" => o.wav = Some(PathBuf::from(value()?)),
+            "--mute" => o.mute = true,
+            "--volume" => {
+                o.volume = match whole(value()?)? {
+                    n @ 0..=5 => Some(n as u8),
+                    n => return Err(format!("--volume must be 0 to 5, not {n}")),
+                }
+            }
             "--scale" => {
                 o.scale = match whole(value()?)? {
                     n @ 1..=6 => n as u32,
@@ -402,6 +430,10 @@ fn run_headless(
         shots.insert(frame);
     }
 
+    #[cfg(feature = "sound")]
+    if o.wav.is_some() {
+        board.audio.kept = Some(Vec::new());
+    }
     let mut save_errors = Vec::new();
     let mut sends = 0u32;
     let started = Instant::now();
@@ -415,6 +447,9 @@ fn run_headless(
     let mut kept = Kept::start(console, board);
     if let Some(b) = o.boot {
         kept.boot_option(board, b);
+    }
+    if let Some(v) = o.volume {
+        kept.volume_option(board, v);
     }
     let mut problems = run::run_script(&run, board, &mut kept, |info, b, shot| {
         sends += info.presents;
@@ -455,6 +490,22 @@ fn run_headless(
     let wall = started.elapsed();
     if let Some(path) = &o.png {
         save(path, &board.screen.image, &mut save_errors);
+    }
+    #[cfg(feature = "sound")]
+    {
+        if let (Some(path), Some(kept)) = (&o.wav, &board.audio.kept) {
+            match desktop_board::audio::save_wav(path, kept) {
+                Ok(()) => println!("saved {}", path.display()),
+                Err(e) => save_errors.push(format!("could not save {}: {e}", path.display())),
+            }
+        }
+        let a = &board.audio;
+        println!(
+            "sound {:.2} s, peak {}, fingerprint {:016x}",
+            a.seconds(),
+            a.peak,
+            a.fingerprint()
+        );
     }
     for name in &board.files.skipped {
         eprintln!(
@@ -499,9 +550,16 @@ fn save(path: &Path, image: &[u16], errors: &mut Vec<String>) {
 #[cfg(feature = "window")]
 fn run_window(o: &Options, console: &mut Console, board: &mut DesktopBoard) -> Result<(), String> {
     use desktop_board::window::{SimWindow, WindowOptions};
-    if o.script.is_some() || !o.shots.is_empty() || o.prints || o.trace || o.png.is_some() {
+    if o.script.is_some()
+        || !o.shots.is_empty()
+        || o.prints
+        || o.trace
+        || o.png.is_some()
+        || o.wav.is_some()
+    {
         return Err(
-            "--script, --shot, --png, --prints and --trace are for runs with no window".into(),
+            "--script, --shot, --png, --prints, --trace and --wav are for runs with no window"
+                .into(),
         );
     }
     let mut win = SimWindow::open(WindowOptions {
@@ -510,10 +568,15 @@ fn run_window(o: &Options, console: &mut Console, board: &mut DesktopBoard) -> R
         close_after: o.close_after.map(std::time::Duration::from_secs_f64),
         shots_dir: o.out.clone(),
         overlay: o.overlay,
+        mute: o.mute,
+        gamepads: true,
     })?;
     let mut kept = Kept::start(console, board);
     if let Some(b) = o.boot {
         kept.boot_option(board, b);
+    }
+    if let Some(v) = o.volume {
+        kept.volume_option(board, v);
     }
     println!("{}", win.run(board, |b| kept.step(b)));
     // A quick check also keeps what the window showed last, read back

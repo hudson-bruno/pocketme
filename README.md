@@ -245,8 +245,10 @@ flowchart TB
         loader["game-loader<br>checks a game file and<br>copies it into its slots"]
         core["console-core<br>boot, home, menus,<br>runs the game"]
         video["console-video<br>160x120 picture, palette,<br>diff into rectangles"]
+        sound["console-sound<br>synthesiser: a game's sounds<br>and songs into samples"]
         loader ~~~ core
         core --> video
+        core --> sound
     end
 
     boardapi{{"board-api<br>small traits: Screen, Touch, Keys, Pad, Clock, Files, ..."}}
@@ -327,6 +329,8 @@ cargo run --release -- --window
 
 Every key (sticks, triggers, a second player on the number pad, motion)
 is in the [simulator's README](boards/desktop/README.md#keys-in-the-window).
+A real gamepad works in the window too (a Switch-mode pad by USB, also
+under WSL): see [A real gamepad](boards/desktop/README.md#a-real-gamepad).
 
 The simulator also runs with no window, and then builds without SDL3:
 it runs a number of frames from an input script and writes pictures.
@@ -337,9 +341,10 @@ by such a run with no window:
 cargo run --no-default-features -- --frames 60 --png /tmp/shot.png
 ```
 
-There is no workspace at the root of the repository, on purpose: every
-crate is built and tested from its own folder. The whole PC side is
-checked by one script:
+The root `Cargo.toml` is a workspace for the 28 crates of the PC side
+(the simulator, the shared crates and the games); the firmware, the
+tools and the experiments stand alone in their own folders. The whole
+PC side is checked by one script:
 
 ```sh
 ./check.sh        # in boards/desktop; ends with "check: ok"
@@ -417,6 +422,7 @@ crates/
   game-api/        the contract between console and games; the slot layout
   board-api/       the traits a board provides
   console-video/   the 160x120 picture, the palette, the diff
+  console-sound/   the synthesiser: a game's sound bank and commands into samples
   console-core/    the console: boot, home, menus, notices, running a game
   game-kit/        what a game is written against
   game-3d/         flat-shaded 3D polygons for games
@@ -469,7 +475,9 @@ The prototype is playable, but it is not finished. What it does not
 have:
 
 - no saved games, and no installing of games into flash;
-- no sound, and no battery support;
+- no sound on the board (it has no speaker; the console's sound plays in
+  the simulator only, and only CAMBER has sound so far), and no battery
+  support;
 - a game that panics stops the console until the reset button;
 - it was built for and measured on one board only.
 

@@ -88,6 +88,8 @@ pub mod pause;
 // through the board's `Pad` requests), about.
 #[cfg(feature = "settings")]
 pub mod settings;
+#[cfg(feature = "sound")]
+pub mod sound;
 pub mod theme;
 
 pub use board_api;
@@ -105,7 +107,7 @@ use crate::game::Ended;
 use crate::home::{CardChange, HomeAction};
 use crate::input::{Input, InputState, Noted, act};
 use crate::notify::Tone;
-use crate::theme::BRIGHT_STEPS;
+use crate::theme::{BRIGHT_STEPS, VOLUME_DEFAULT, VOLUME_MAX};
 
 /// Time between frames at the normal rate: 30 frames a second.
 pub const FRAME_US: u64 = 33_333;
@@ -174,6 +176,13 @@ pub struct Console {
     dim: u8,
     /// The backlight value last sent to the board (0 = none sent yet).
     light: u8,
+    /// The sound volume plus one (0 = none set: the default, so a new
+    /// console, all zero bytes, is at `VOLUME_DEFAULT`). Kept also
+    /// without the feature `sound`, as a stored value only.
+    vol: u8,
+    /// The volume a touch on the menus' speaker brings back (0: none
+    /// kept).
+    unmute: u8,
     /// The player changed a setting since the board last asked.
     settings_changed: bool,
     /// The console menu on the home screen is open, and its chosen item.
@@ -185,6 +194,9 @@ pub struct Console {
     /// The settings app (feature `settings`).
     #[cfg(feature = "settings")]
     settings: settings::App,
+    /// The running game's sound (feature `sound`).
+    #[cfg(feature = "sound")]
+    sound: sound::GameSound,
 }
 
 impl Console {
@@ -210,12 +222,16 @@ impl Console {
             },
             dim: 0,
             light: 0,
+            vol: 0,
+            unmute: 0,
             settings_changed: false,
             menu: false,
             menu_sel: 0,
             home_pending: false,
             #[cfg(feature = "settings")]
             settings: settings::App::new(),
+            #[cfg(feature = "sound")]
+            sound: sound::GameSound::new(),
         }
     }
 
@@ -256,10 +272,14 @@ impl Console {
         // (home's game list and tile pictures are kept there, see `home`).
         let (mut p, mut lent) = board.parts_and_lent();
         let now = p.clock.now_us();
+        // The sound made since the last step, every step (it keeps the
+        // board's queue full; see `sound`).
+        #[cfg(feature = "sound")]
+        self.sound.pump(now, self.volume(), p.audio);
         // Early, and not woken by input: nothing is due. The input is not
         // read, so no press is lost; the due step will see it.
         if now < self.next_us && !self.wake.on_input() {
-            return self.wake;
+            return self.with_sound(now, self.wake);
         }
         let view = View::fit(B::Screen::PANEL_W, B::Screen::PANEL_H);
         // Every pad, one per player. Pad 0 also drives the menus.
@@ -296,6 +316,13 @@ impl Console {
         let input: Input = self.input.update(now, touch, keys, &pad, &noted, &view);
         let boot_held = keys & key::BOOT != 0;
         let boot_noted = noted.keys & key::BOOT != 0;
+        // What the console's own sounds follow (feature `sound`): the
+        // state before this step's changes, and a sound picked on the way.
+        #[cfg(feature = "sound")]
+        let seen = self.seen();
+        #[cfg(feature = "sound")]
+        #[allow(unused_mut)]
+        let mut cue: Option<sound::Cue> = None;
 
         for n in 0..PLAYERS {
             let now_on = connected & (1 << n) != 0;
@@ -315,7 +342,12 @@ impl Console {
         let mut launch = None;
         match self.page {
             Page::Boot => {
-                if self.boot.update(now, &input) {
+                let done = self.boot.update(now, &input);
+                #[cfg(all(feature = "sound", feature = "boot-gather"))]
+                if self.boot.take_chime(now, done) {
+                    cue = Some(sound::Cue::Chime);
+                }
+                if done {
                     #[cfg(not(feature = "boot-gather"))]
                     {
                         let pal = self.video.palette_mut();
@@ -422,6 +454,8 @@ impl Console {
                     let raw = Self::game_raw(p.pad, &pads, &pads_noted, &noted, touch, &view);
                     self.run
                         .begin(cb, folder.as_str(), now, &raw, boot_held, &mut self.video);
+                    #[cfg(feature = "sound")]
+                    self.sound.begin(now);
                     self.page = Page::Game;
                     launched = true;
                 }
@@ -434,9 +468,13 @@ impl Console {
         }
 
         // Notifications wait during the boot screen.
-        if page_was != Page::Boot {
-            self.notices.update(now);
-        }
+        let shown = if page_was != Page::Boot {
+            self.notices.update(now)
+        } else {
+            None
+        };
+        #[cfg(not(feature = "sound"))]
+        let _ = shown;
 
         // The game's frame.
         if self.page == Page::Game {
@@ -447,19 +485,41 @@ impl Console {
                 raw = raw.without_noted();
             }
             let boot_noted = boot_noted && !launched;
-            let mut step = self.brightness();
+            let mut lv = self.levels();
             let was_paused = self.run.paused();
+            #[cfg(feature = "sound")]
+            let mut lend = self.sound.lend();
+            #[cfg(not(feature = "sound"))]
+            let mut lend = game::Lend::NONE;
             let how = self.run.step(
                 now,
                 &input,
                 boot_held,
                 boot_noted,
                 &raw,
-                &mut step,
+                &mut lv,
                 &mut self.video,
                 p.log,
+                &mut lend,
             );
-            self.player_set_brightness(step, p.log);
+            #[cfg(feature = "sound")]
+            {
+                let (called, said, new_bank) = (lend.called, lend.said, lend.new_bank);
+                if called {
+                    self.sound.heard(now, said, new_bank, p.log);
+                }
+                if !was_paused && self.run.paused() {
+                    self.sound.pause();
+                } else if was_paused && !self.run.paused() && how.is_none() {
+                    self.sound.resume(now);
+                }
+                if how.is_some() {
+                    self.sound.end();
+                }
+            }
+            #[cfg(not(feature = "sound"))]
+            let _ = lend;
+            self.take_levels(lv, p.log);
             // A finger already down on the game when its menu opens is
             // the game's: it does not slide the bars or tap the menu.
             if !was_paused && self.run.paused() {
@@ -495,7 +555,26 @@ impl Console {
 
         // Draw the whole picture (a game draws its own). The renderer
         // finds what changed, so this costs only CPU work, not the wire.
+        // The console's own sound for what this step changed, at the
+        // volume now (a notice that starts showing has its own).
+        #[cfg(feature = "sound")]
+        {
+            let ui = if launched {
+                Some(sound::Cue::Start)
+            } else {
+                self.cue_for(&seen, &input)
+            };
+            let note = shown.map(|t| match t {
+                Tone::Warn => sound::Cue::Warn,
+                Tone::Good | Tone::Info => sound::Cue::Good,
+            });
+            if let Some(c) = cue.or(if launched { ui } else { note.or(ui) }) {
+                self.sound.cue(c, self.volume());
+            }
+        }
+
         let hints = self.home_hints();
+        let lv = self.levels();
         #[cfg(feature = "settings")]
         let (app_ctx, menu_kind) = (self.settings_ctx(now), self.home_kind());
         let frame = self.video.frame_mut();
@@ -518,26 +597,24 @@ impl Console {
                 };
                 bar::draw(&status, frame);
                 if self.menu {
-                    let step = BRIGHT_STEPS - 1 - self.dim;
                     #[cfg(all(not(feature = "boot-gather"), not(feature = "settings")))]
-                    pause::draw(frame, pause::Kind::Home, self.menu_sel, step);
+                    pause::draw(frame, pause::Kind::Home, self.menu_sel, &lv);
                     #[cfg(all(feature = "boot-gather", not(feature = "settings")))]
-                    pause::draw_home(frame, self.menu_sel, step, self.boot.anim());
+                    pause::draw_home(frame, self.menu_sel, &lv, self.boot.anim());
                     #[cfg(feature = "settings")]
                     {
                         #[cfg(feature = "boot-gather")]
                         let words = pause::boot_text(self.boot.anim());
                         #[cfg(not(feature = "boot-gather"))]
                         let words = "";
-                        pause::draw_home_kind(frame, menu_kind, self.menu_sel, step, words);
+                        pause::draw_home_kind(frame, menu_kind, self.menu_sel, &lv, words);
                     }
                 }
                 self.notices.draw(now, frame);
             }
             Page::Game => {
                 // Over the game's picture, and taken off again once sent.
-                let step = BRIGHT_STEPS - 1 - self.dim;
-                self.run.cover(frame, !self.notices.is_empty(), step);
+                self.run.cover(frame, !self.notices.is_empty(), &lv);
                 self.notices.draw(now, frame);
             }
         }
@@ -561,12 +638,31 @@ impl Console {
         if self.page == Page::Game {
             self.run.put_back(self.video.frame_mut());
         }
+        // Again, so a sound picked in this step starts now rather than
+        // at the next step (harmless when nothing new sounds).
+        #[cfg(feature = "sound")]
+        self.sound.pump(now, self.volume(), p.audio);
         if ended {
             board.end_game();
         }
         self.frames += 1;
         self.wake = self.next_wake(now, back_home);
-        self.wake
+        self.with_sound(now, self.wake)
+    }
+
+    /// `wake`, sooner while sound plays (the board's queue must be filled
+    /// again before it runs dry).
+    fn with_sound(&self, now: u64, wake: Wake) -> Wake {
+        #[cfg(feature = "sound")]
+        if self.sound.active() {
+            let t = now + sound::WAKE_US;
+            return match wake {
+                Wake::At(x) => Wake::At(x.min(t)),
+                Wake::InputOr(x) => Wake::InputOr(x.min(t)),
+            };
+        }
+        let _ = now;
+        wake
     }
 
     /// The pads and touch as a game sees them.
@@ -747,15 +843,33 @@ impl Console {
         self.dim = BRIGHT_STEPS - 1 - step.min(BRIGHT_STEPS - 1);
     }
 
+    /// The sound volume: 0 (off) to `theme::VOLUME_MAX` (full);
+    /// `theme::VOLUME_DEFAULT` on a new console. Kept also without the
+    /// feature `sound` (a board stores it; nothing sounds).
+    pub fn volume(&self) -> u8 {
+        if self.vol == 0 {
+            VOLUME_DEFAULT
+        } else {
+            (self.vol - 1).min(VOLUME_MAX)
+        }
+    }
+
+    /// Sets the volume (a bigger one is taken as full). For a board at
+    /// start, with the volume it saved; like [`Console::set_brightness`]
+    /// this is not a change by the player. The sound follows at once.
+    pub fn set_volume(&mut self, volume: u8) {
+        self.vol = volume.min(VOLUME_MAX) + 1;
+    }
+
     /// The backlight value last sent to the board (0 before the first,
     /// which comes after the first picture).
     pub fn backlight(&self) -> u8 {
         self.light
     }
 
-    /// True once after the player changed a setting (the brightness, and
-    /// with `boot-gather` the boot animation), then false until the next
-    /// change. A board that keeps
+    /// True once after the player changed a setting (the brightness, the
+    /// volume, and with `boot-gather` the boot animation), then false
+    /// until the next change. A board that keeps
     /// settings saves them then. The console itself writes nothing.
     pub fn take_settings_changed(&mut self) -> bool {
         core::mem::take(&mut self.settings_changed)
@@ -786,6 +900,37 @@ impl Console {
             let line = gfx::Text::<24>::joined("console: brightness ", digit(self.brightness()));
             log.line(line.as_str());
         }
+    }
+
+    /// A change of volume by the player (from a menu).
+    /// Turning it off, from any menu and by any means, keeps the step
+    /// it had for the speaker's second touch.
+    fn player_set_volume<L: LogOut>(&mut self, volume: u8, log: &mut L) {
+        if volume != self.volume() {
+            if volume == 0 {
+                self.unmute = self.volume();
+            }
+            self.set_volume(volume);
+            self.settings_changed = true;
+            let line = gfx::Text::<24>::joined("console: volume ", digit(self.volume()));
+            log.line(line.as_str());
+        }
+    }
+
+    /// What the menus change: brightness, volume, the speaker's memory.
+    fn levels(&self) -> pause::Levels {
+        pause::Levels {
+            bright: self.brightness(),
+            vol: self.volume(),
+            unmute: self.unmute,
+        }
+    }
+
+    /// Takes what a menu changed in [`Console::levels`].
+    fn take_levels<L: LogOut>(&mut self, lv: pause::Levels, log: &mut L) {
+        self.player_set_brightness(lv.bright, log);
+        self.unmute = lv.unmute;
+        self.player_set_volume(lv.vol, log);
     }
 
     /// How the boot animation plays (feature `boot-gather`): FULL, SHORT
@@ -826,10 +971,10 @@ impl Console {
             ..Input::default()
         };
         if self.menu {
-            let mut step = self.brightness();
+            let mut lv = self.levels();
             let kind = self.home_kind();
-            let choice = pause::update(kind, &mut self.menu_sel, &mut step, input);
-            self.player_set_brightness(step, log);
+            let choice = pause::update_levels(kind, &mut self.menu_sel, &mut lv, input);
+            self.take_levels(lv, log);
             #[cfg(feature = "boot-gather")]
             {
                 let anim = self.boot.anim();
@@ -916,6 +1061,8 @@ impl Console {
         settings::Ctx {
             now_us: now,
             step: self.brightness(),
+            volume: self.volume(),
+            unmute: self.unmute,
             anim,
         }
     }
@@ -942,6 +1089,9 @@ impl Console {
         let out = self.settings.update(input, &ctx, pad);
         if let Some(step) = out.bright {
             self.player_set_brightness(step, log);
+        }
+        if let Some(v) = out.volume {
+            self.player_set_volume(v, log);
         }
         #[cfg(feature = "boot-gather")]
         if let Some(a) = out.anim {
@@ -1008,6 +1158,118 @@ impl Console {
     pub fn notify(&mut self, text: &str, now_us: u64) -> bool {
         let _ = now_us;
         self.notices.push(text, Tone::Info)
+    }
+}
+
+/// What the console's own sounds follow, before a step's changes
+/// (feature `sound`; see [`Console::cue_for`]).
+#[cfg(feature = "sound")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Seen {
+    page: Page,
+    menu: bool,
+    menu_sel: u8,
+    paused: bool,
+    game_sel: u8,
+    home_sel: usize,
+    bright: u8,
+    vol: u8,
+    anim: u8,
+    app: (bool, u8, u8),
+}
+
+#[cfg(feature = "sound")]
+impl Console {
+    fn seen(&self) -> Seen {
+        #[cfg(feature = "boot-gather")]
+        let anim = self.boot.anim().byte();
+        #[cfg(not(feature = "boot-gather"))]
+        let anim = 0;
+        #[cfg(feature = "settings")]
+        let app = (
+            self.settings.is_open(),
+            self.settings.page() as u8,
+            self.settings.sel(),
+        );
+        #[cfg(not(feature = "settings"))]
+        let app = (false, 0, 0);
+        Seen {
+            page: self.page,
+            menu: self.menu,
+            menu_sel: self.menu_sel,
+            paused: self.run.paused(),
+            game_sel: self.run.menu_item(),
+            home_sel: self.home.selected(),
+            bright: self.brightness(),
+            vol: self.volume(),
+            anim,
+            app,
+        }
+    }
+
+    /// The sound for what the player changed in this step: a menu or
+    /// page opened or closed, a value changed, the selection moved.
+    /// `was` is the state before the step.
+    fn cue_for(&self, was: &Seen, input: &Input) -> Option<sound::Cue> {
+        use sound::Cue;
+        let now = self.seen();
+        if now == *was {
+            return None;
+        }
+        // Leaving a game, or a game's menu, closing a menu or the app.
+        if was.page == Page::Game && now.page != Page::Game {
+            return Some(Cue::Back);
+        }
+        if now.page == Page::Boot || was.page == Page::Boot {
+            return None;
+        }
+        let opened = (!was.menu && now.menu) || (!was.paused && now.paused);
+        let closed = (was.menu && !now.menu) || (was.paused && !now.paused);
+        if !was.app.0 && now.app.0 {
+            return Some(Cue::Open);
+        }
+        if was.app.0 && !now.app.0 {
+            return Some(Cue::Back);
+        }
+        if opened {
+            return Some(Cue::Open);
+        }
+        if closed {
+            return Some(Cue::Back);
+        }
+        // Another page of the settings app: BACK (or its button) goes
+        // back, anything else opens. A page the board's pairing state
+        // turned to by itself (saved, timed out, failed) plays nothing:
+        // the notice says how it went.
+        let touched = input.acts != 0 || input.down.is_some() || input.tap.is_some();
+        if now.app.0 && was.app.1 != now.app.1 {
+            if !touched {
+                return None;
+            }
+            #[cfg(feature = "settings")]
+            let back_tap = input.down.is_some_and(|(x, y)| {
+                let (hx, hy, hw, hh) = settings::BACK_HIT;
+                let (x, y) = (x as i16, y as i16);
+                (hx..hx + hw as i16).contains(&x) && (hy..hy + hh as i16).contains(&y)
+            });
+            #[cfg(not(feature = "settings"))]
+            let back_tap = false;
+            let back = input.acts & (act::BACK | act::HOME) != 0 || back_tap;
+            return Some(if back { Cue::Back } else { Cue::Open });
+        }
+        if now.vol != was.vol {
+            return Some(Cue::Adjust(now.vol));
+        }
+        if now.bright != was.bright {
+            return Some(Cue::Adjust(now.bright + 1));
+        }
+        if now.anim != was.anim {
+            return Some(Cue::Move);
+        }
+        let menus =
+            (now.menu_sel, now.game_sel, now.app.2) != (was.menu_sel, was.game_sel, was.app.2);
+        let row = now.page == Page::Home && now.home_sel != was.home_sel;
+        (menus || row).then_some(Cue::Move)
     }
 }
 

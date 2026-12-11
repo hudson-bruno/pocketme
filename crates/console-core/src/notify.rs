@@ -90,16 +90,21 @@ impl Notices {
     }
 
     /// Ends the message whose time is over and starts the next one.
-    pub fn update(&mut self, now_us: u64) {
+    /// Returns the tone of a message that starts to show in this call
+    /// (the console plays its sound then, feature `sound`).
+    pub fn update(&mut self, now_us: u64) -> Option<Tone> {
         if self.len == 0 {
-            return;
+            return None;
         }
+        let mut started = self.start_us.is_none();
         let start = *self.start_us.get_or_insert(now_us);
         if now_us >= start + SHOW_US {
             self.queue.copy_within(1..self.len, 0);
             self.len -= 1;
             self.start_us = (self.len > 0).then_some(now_us);
+            started = self.len > 0;
         }
+        started.then_some(self.queue[0].tone)
     }
 
     /// How far the message on show is into its time.

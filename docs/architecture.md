@@ -48,6 +48,7 @@ flowchart TB
     g3d["game-3d"]
     kit["game-kit"]
     video["console-video"]
+    sound["console-sound"]
     boardapi["board-api"]
     gameapi["game-api"]
 
@@ -74,20 +75,24 @@ flowchart TB
     loader --> boardapi
     settings --> boardapi
     ccore --> video
+    ccore --> sound
     ccore --> boardapi
     ccore --> gameapi
     kit --> video
     kit --> gameapi
     video --> boardapi
+    sound --> gameapi
     boardapi --> gameapi
 ```
 
-There is no Cargo workspace at the root of the repository, on purpose.
-Every crate stands alone with its own `Cargo.lock` and is built and
-tested from its own folder. A workspace would pull the finished
-experiments into every build, and the chip crates need a different
-toolchain and target from the PC crates
-([decisions](decisions.md#no-root-cargo-workspace)).
+The root `Cargo.toml` is a Cargo workspace for the 28 crates the PC
+check covers (the simulator, 13 shared crates and the 14 games), with
+one `Cargo.lock`. The firmware, the tools, the experiments and
+`debug-link`, `test-card` and `pad-view` stay out of it and stand alone
+with their own `Cargo.lock`: the firmware needs a different toolchain
+and target, and a workspace over the experiments would pull the old
+crates into every build
+([decisions](decisions.md#one-root-workspace-for-the-pc-crates-only)).
 
 ## Every crate in one line
 
@@ -100,7 +105,8 @@ build and test on the PC.
 | [game-api](../crates/game-api/README.md) | The byte-level contract between console and games: `repr(C)` tables, the contract version, and `layout`, the only place the game slot addresses and sizes are written | none | No dependencies at all. Only plain C types cross the line |
 | [board-api](../crates/board-api/README.md) | The small traits a board must provide, and a fake board for tests (feature `testing`) | game-api | No std, no heap, no `unsafe`, no logic. A new method needs a default body |
 | [console-video](../crates/console-video/README.md) | The 160x120 picture (one byte a pixel), the palette, drawing, the font, and the diff that turns a changed picture into at most 16 rectangles | board-api | No std, no heap, no `unsafe`, no floating point |
-| [console-core](../crates/console-core/README.md) | The console: boot screen, home screen, menus, notifications, running a game | board-api, console-video, game-api | No std, no heap, no `unsafe`, no floating point. Never waits, never reads a real clock |
+| [console-sound](../crates/console-sound/README.md) | The synthesiser: a game's sound bank and sound commands in, 16-bit samples out; the console's own small sounds (`Blip`) | game-api | No std, no heap, no `unsafe`, no floating point |
+| [console-core](../crates/console-core/README.md) | The console: boot screen, home screen, menus, notifications, running a game; with the feature `sound` its sound and the VOLUME setting | board-api, console-video, game-api, console-sound (feature `sound`) | No std, no heap, no `unsafe`, no floating point. Never waits, never reads a real clock |
 | [game-kit](../crates/game-kit/README.md) | What a game is written against: the `Game` trait and the `game!` macro, a safe face over the contract | game-api, console-video | No heap, no floating point. The `unsafe` it needs stays inside the kit and its `game!` macro, so that games need none |
 | [game-3d](../crates/game-3d/README.md) | A shared library of flat-shaded 3D polygons, compiled into each game that uses it | game-kit | The game rules: no std, no heap, no floating point, no `unsafe` |
 | [game-loader](../crates/game-loader/README.md) | Checks a game file (header, CRC-32) and copies it into the game slots through the `GameSlots` trait | board-api, game-api | No std, no heap, no `unsafe`; it never writes memory itself |
@@ -197,7 +203,7 @@ screen, with no `RefCell`, no `dyn` and no heap.
 | `Screen` | the panel | ST7789 over SPI with DMA | a 320x240 picture in memory |
 | `Touch` | the touch screen | resistive touch | the mouse, or a script |
 | `Keys` | the board's own buttons | BOOT | a key |
-| `Pad` | gamepads, four of them | Bluetooth | the keyboard |
+| `Pad` | gamepads, four of them | Bluetooth | the keyboard, or a real gamepad in the window |
 | `Clock` | time in microseconds | the chip's timer | moved by the loop or the test |
 | `Files` | the SD card | FAT card on SPI | a folder |
 | `Link` | the debug cable | UART0 | a TCP address, optional |
@@ -209,9 +215,11 @@ Bluetooth packets, `bt-classic`), `Beacon` (pass-by messages,
 `passby`), `Gps` (raw GPS bytes, `gps`) and `Audio` (sound, `sound`). A
 feature that is off removes the trait, its place in `Board` and all
 code that uses it. A board that lacks a part uses `Absent`, which takes
-no memory. No board fills these four with a real part today: the CYD's
-gamepad host lives in the firmware and fills `Pad`, and the simulator
-has no radio, GPS or sound.
+no memory. Only the simulator fills one of them with a real part: its
+`Audio` sends the console's sound to the PC's speakers in the window,
+or to a WAV file. The CYD has no speaker and builds none of the four
+(its gamepad host lives in the firmware and fills `Pad`), and the
+simulator has no radio or GPS.
 
 `Board::start_game(folder)` has a default body, so a board that cannot
 start games still compiles: on the chip it loads the game file into the

@@ -35,6 +35,18 @@ const BUMP_X: i32 = FM * 24 / 10;
 const GRAV: i32 = 15 * FM / 3600;
 /// The tunnel roof: a ship never rises above this.
 pub const ROOF_H: i32 = FM * 44 / 10;
+/// The half width `half` (world units) as the pilots see it: the road as
+/// it was at WIDEN 110, when their rules were tuned. A wider road leaves
+/// its extra width as room on both sides, and the rivals drive and carve
+/// as before (their racing line, [`crate::track`]'s `line_room`, too).
+pub const fn pilot_half(half: i32) -> i32 {
+    half * 110 / crate::track::WIDEN
+}
+
+/// How far past a wall's line a ship is still held by it (fine units):
+/// further out it came from beyond the road, over an open edge, and the
+/// wall does not pull it back in.
+pub const WALL_REACH: i32 = FM * 3 / 2;
 /// The fastest turn of the nose: 100 degrees a second (angle units a tick).
 pub const TURN_MAX: i32 = 100 * 65_536 / 360 / 60;
 /// The nose never points further than this from the road's direction.
@@ -44,13 +56,72 @@ const PSI_MAX: i32 = 70 * 65_536 / 360;
 /// that ship: 30 ticks, so the gap shuts in about half a second.
 const FOLLOW_CLOSE: i32 = 30;
 /// Ticks of a boost pad's push.
-const BOOST_TICKS: u8 = 75;
+pub const BOOST_TICKS: u8 = 75;
 /// The shield's top.
 pub const SHIELD_MAX: i16 = 1000;
 /// Below this the ship limps (and until it is back above [`LIMP_END`]).
 const LIMP_END: i16 = 250;
 /// Ticks a falling ship falls before it is put back.
 const FALL_TICKS: u8 = 40;
+
+// ---- THE CATCH FENCE AND THE DIVE ----------------------------------------------
+//
+// A wall (1.1 m, drawn) carries an energy catch fence up to 2.4 m. A ship
+// higher than the fence (its hull clear of it, [`WALL_TOP`]) when it
+// reaches the wall's line flies over it, out of the track, and explodes
+// when it comes down past the road's level or after [`OUT_TICKS`]; it is
+// put back on the road as after a fall. Tunnel walls go up to the roof.
+// Measured on the PC (2026-12-11): a collider between 2 and 3 m leaves
+// the rivals' pace as it was; only GLACIER's two big flights reach it.
+
+/// A ship above this height (fine units) is not held by a wall: the
+/// fence's top (2.4 m) and the hull's depth under the ship's middle.
+pub const WALL_TOP: i32 = FM * 5 / 2;
+/// The drawn fence's top above the road (world units, 1/256 m).
+pub const FENCE_H: i32 = 256 * 24 / 10;
+/// A ship out over the fence explodes at the latest after this many ticks.
+const OUT_TICKS: u8 = 60;
+/// While diving, gravity is this many times its own.
+pub const DIVE_GRAV: i32 = 3;
+/// The fastest a dive falls (fine units a tick): 40 m/s, so a ship never
+/// goes through the road's cushion in one tick.
+const DIVE_FALL_MAX: i32 = 40 * FM / 60;
+/// A dive pays only when held this many ticks, in a flight that went at
+/// least [`DIVE_HIGH`] above the hover height.
+pub const DIVE_MIN: u8 = 12;
+pub const DIVE_HIGH: i32 = FM;
+/// The dive charges (the owner's rule, 2026-12-12, "more forgiving"):
+/// every metre the ship falls while the dive is held is charged, at most
+/// [`DIVE_CHARGE_MAX`], so a bigger flight charges more. The charge is
+/// never lost on the road: held to the ground it is kept, and paid when
+/// the dive is let go there (at the latest after [`DIVE_KEEP`] ticks);
+/// let go in the air, it is paid at touchdown. A let-go in the air just
+/// before touchdown counts the rest of the fall too, as if held to the
+/// ground, and adds a bonus: up to `DIVE_PAY[0]` ticks before touchdown
+/// (PERFECT) `DIVE_BONUS[1]` percent, up to `DIVE_PAY[1]` (GOOD)
+/// `DIVE_BONUS[0]`. Let go earlier, only what was charged until then.
+pub const DIVE_PAY: [u8; 2] = [4, 10];
+pub const DIVE_BONUS: [i32; 2] = [125, 150];
+pub const DIVE_CHARGE_MAX: i32 = FM * 30;
+pub const DIVE_KEEP: u8 = 120;
+/// What a charge pays (after the bonus): a sling of step 1 under
+/// `DIVE_STEP[0]`, step 2 under `DIVE_STEP[1]`, else step 3; and on top
+/// of the step's own ticks [`DIVE_TICKS_M`] ticks a metre, at most
+/// [`DIVE_EXTRA_MAX`].
+pub const DIVE_STEP: [i32; 2] = [FM * 5, FM * 11];
+pub const DIVE_TICKS_M: i32 = 4;
+pub const DIVE_EXTRA_MAX: i32 = 120;
+/// How a dive was let go ([`Ev::Dive`]): too early for a bonus, GOOD,
+/// PERFECT, or held to the ground (paid when let go there, no bonus).
+pub const DIVE_EARLY: u8 = 0;
+pub const DIVE_GOOD: u8 = 1;
+pub const DIVE_PERFECT: u8 = 2;
+pub const DIVE_LATE: u8 = 3;
+/// How far ahead [`Ship::land_in`] looks (ticks).
+pub const LAND_LOOK: u8 = 90;
+/// The rivals' dive by class (STEADY, BRISK, WILD): the ticks before
+/// touchdown each lets go, for ships 1.. in turn (0: does not dive).
+const DIVE_AIM: [[u8; 3]; 3] = [[0, 0, 0], [9, 13, 0], [8, 0, 13]];
 
 // ---- THE CARVE (L / R) and THE SLING ------------------------------------------
 //
@@ -130,7 +201,7 @@ pub struct Reward {
     /// The sling's top speed, 1024ths of the ship's own top speed.
     pub top: [i32; 3],
     /// Ticks of push.
-    pub ticks: [u8; 3],
+    pub ticks: [u16; 3],
     /// How quickly the sling reaches its top: 1/`pull` of the difference
     /// a tick (it pushes even without thrust, but never while an air
     /// brake is on; its ticks run on meanwhile).
@@ -151,6 +222,25 @@ pub const REWARD: Reward = Reward {
     ticks: [90, 135, 195],
     pull: 30,
 };
+
+/// The chain (asked by the owner on 2026-12-10): a let-go that pays while
+/// a sling still runs adds to it instead of replacing it. Its ticks are
+/// added (at most [`CHAIN_TICKS`], 8 s) and its step is added to the
+/// chain's level (at most [`CHAIN_MAX`]); a let-go with no sling running
+/// starts at its own step, as before. A hard wall hit costs one level (at
+/// level 1 it ends the sling); a fall ends it.
+pub const CHAIN_MAX: u8 = 6;
+/// Each level's top, 1024ths of the ship's own top: levels 1..3 are the
+/// reward's steps, 4..6 go on to 186 %.
+pub const CHAIN_TOP: [i32; CHAIN_MAX as usize] = [
+    REWARD.top[0],
+    REWARD.top[1],
+    REWARD.top[2],
+    1_620,
+    1_740,
+    1_860,
+];
+pub const CHAIN_TICKS: u16 = 480;
 
 /// The heat's step (0: not yet the first).
 pub fn heat_step(heat: i32) -> u8 {
@@ -481,9 +571,14 @@ pub struct Ship {
     pub carve: i8,
     /// The carve's heat (angle units of real turn, at most [`HEAT_3`]).
     pub heat: i32,
-    /// Ticks of sling left, and its step (for the picture).
-    pub sling: u8,
+    /// Ticks of sling left, and the step of its last let-go.
+    pub sling: u16,
     pub sling_step: u8,
+    /// The sling's chain level (1..=[`CHAIN_MAX`], 0: no sling; never
+    /// below `sling_step`), and its ticks at the last let-go (for the
+    /// picture: how much is left).
+    pub chain: u8,
+    pub sling_full: u16,
     /// Ticks off the ground while carving.
     pub air: u8,
     /// Ticks the carve has been held (at most 255).
@@ -495,6 +590,27 @@ pub struct Ship {
     pub lean: i32,
     /// Ticks since the last carve ended (at most 255; a pilot's rest).
     pub rest: u8,
+    /// Ticks off the ground in this flight (at most 255), and whether it
+    /// went [`DIVE_HIGH`] above the hover height.
+    pub fly: u8,
+    pub high: bool,
+    /// This flight's highest point above the road (fine units).
+    pub peak: i32,
+    /// The dive's charge (fine units fallen while held), and the ticks it
+    /// has been held on the road since touchdown (0: not held there).
+    pub charge: i32,
+    pub hold: u8,
+    /// The fall since the dive was let go in the air (fine units): added
+    /// to the charge when the let-go was in the window.
+    pub after: i32,
+    /// Ticks the dive has been held in this flight (0: no dive), and the
+    /// ticks since it was let go, plus one (0: still held or none).
+    pub dive: u8,
+    pub dove: u8,
+    /// Flown out over the fence: -1 left, 1 right, 0 not; and the ticks
+    /// since (the explosion while it falls).
+    pub out: i8,
+    pub gone: u8,
 }
 
 impl Ship {
@@ -534,11 +650,23 @@ impl Ship {
             heat: 0,
             sling: 0,
             sling_step: 0,
+            chain: 0,
+            sling_full: 0,
             air: 0,
             held: 0,
             settle: 0,
             lean: 0,
             rest: 0,
+            fly: 0,
+            high: false,
+            peak: 0,
+            charge: 0,
+            hold: 0,
+            after: 0,
+            dive: 0,
+            dove: 0,
+            out: 0,
+            gone: 0,
         }
     }
 
@@ -572,6 +700,98 @@ impl Ship {
 
     /// Ends a carve and loses its heat (a wall, the air, too slow, a fall);
     /// no settle.
+    /// A sling of `step` (a carve's let-go or a dive's landing): it
+    /// chains onto a running one.
+    fn sling_add(&mut self, step: u8, rw: &Reward) {
+        self.sling_more(step, rw, 0);
+    }
+
+    /// Pays the dive's charge with `grade`'s bonus ([`DIVE_BONUS`]) as a
+    /// sling, and empties it. Returns the step and the charge in metres
+    /// (before the bonus).
+    fn dive_pay(&mut self, grade: u8, rw: &Reward) -> (u8, u8) {
+        let pct = match grade {
+            DIVE_PERFECT => DIVE_BONUS[1],
+            DIVE_GOOD => DIVE_BONUS[0],
+            _ => 100,
+        };
+        let c = match grade {
+            DIVE_PERFECT | DIVE_GOOD => self.charge + self.after,
+            _ => self.charge,
+        }
+        .clamp(0, DIVE_CHARGE_MAX);
+        let p = c / 100 * pct;
+        let step = if p < DIVE_STEP[0] {
+            1
+        } else if p < DIVE_STEP[1] {
+            2
+        } else {
+            3
+        };
+        let extra = (p / FM * DIVE_TICKS_M).min(DIVE_EXTRA_MAX) as u16;
+        self.sling_more(step, rw, extra);
+        self.charge = 0;
+        self.hold = 0;
+        self.after = 0;
+        (step, (c / FM) as u8)
+    }
+
+    /// [`Ship::sling_add`] with `extra` ticks of push on top.
+    fn sling_more(&mut self, step: u8, rw: &Reward, extra: u16) {
+        let add = rw.ticks[usize::from(step - 1)] + extra;
+        self.chain = if self.sling > 0 {
+            (self.chain.max(self.sling_step) + step).min(CHAIN_MAX)
+        } else {
+            step
+        };
+        self.sling = (self.sling + add).min(CHAIN_TICKS);
+        self.sling_full = self.sling;
+        self.sling_step = step;
+    }
+
+    /// Diving now (held, in the air).
+    pub fn diving(&self) -> bool {
+        self.dive > 0 && self.dove == 0
+    }
+
+    /// A dive's charge waits to be paid (let go, or still held on the
+    /// road).
+    pub fn charged(&self) -> bool {
+        self.charge > 0 && (self.hold > 0 || self.dove > 0)
+    }
+
+    /// Where and when this ship lands if it flies on without a dive (as
+    /// a dive let go in the next tick does): a look ahead of at most
+    /// [`LAND_LOOK`] ticks with the race's own rules for the air (the
+    /// road's pitch throwing it, gravity), the steering left out. None
+    /// on the ground, falling, flown out, or landing further ahead. A
+    /// dive let go in the next tick lands `k` ticks later, so its let-go
+    /// is `k - 1` ticks before touchdown ([`DIVE_PAY`]). Only looks: the
+    /// race never calls it, so the screen's cues cannot change a race.
+    pub fn land_in(&self, tr: &Track) -> Option<Land> {
+        if self.fall > 0 || self.out != 0 || self.h < HOVER + FM * 3 / 10 {
+            return None;
+        }
+        let (vs, vx) = self.v_track();
+        let (mut s, mut x, mut h, mut vh) = (self.s, self.x, self.h, self.vh);
+        let mut pitch = self.pitch;
+        for k in 1..=LAND_LOOK {
+            s += vs;
+            x += vx;
+            let at = tr.at(s);
+            vh += (i64::from(vs.max(0)) * i64::from(pitch - at.pitch) / 10_430) as i32;
+            pitch = at.pitch;
+            vh -= GRAV;
+            h += vh;
+            if h < HOVER + FM * 3 / 10 {
+                let seg = tr.seg(at.seg);
+                let road = seg.kind & GAP == 0 && x.abs() <= at.half * 256 + FM * 3 / 10;
+                return Some(Land { k, s, x, road });
+            }
+        }
+        None
+    }
+
     pub fn lose_carve(&mut self) {
         self.carve = 0;
         self.heat = 0;
@@ -627,15 +847,88 @@ pub enum Phase {
     Done,
 }
 
+/// Where a flight lands ([`Ship::land_in`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Land {
+    /// Ticks from now (a dive let go in the next tick: `k - 1` ticks
+    /// before touchdown).
+    pub k: u8,
+    /// The spot: along the track and across it (fine units).
+    pub s: i32,
+    pub x: i32,
+    /// Road there (no gap, inside the edges): only then a dive pays.
+    pub road: bool,
+}
+
+impl Land {
+    /// Whether this ship's dive can still pay on this landing, as far as
+    /// the dive's hold goes (`DIVE_MIN`): `Some(true)` a let-go in the
+    /// next tick would, `Some(false)` only holding on can (the dive is
+    /// young but touchdown is far enough), `None` neither can.
+    pub fn hold_pays(&self, sh: &Ship) -> Option<bool> {
+        // Not pressed yet, `dive` is 0 (a dive pressed next tick starts
+        // at 1); after a let-go it stays where it was.
+        let held = sh.dive;
+        if held >= DIVE_MIN {
+            Some(true)
+        } else if u16::from(held) + u16::from(self.k) > u16::from(DIVE_MIN) && sh.dove == 0 {
+            Some(false)
+        } else {
+            None
+        }
+    }
+
+    /// What a dive let go in the next tick would be ([`DIVE_GOOD`],
+    /// [`DIVE_PERFECT`] or [`DIVE_EARLY`]).
+    pub fn grade(&self) -> u8 {
+        let late = self.k.saturating_sub(1);
+        if late <= DIVE_PAY[0] {
+            DIVE_PERFECT
+        } else if late <= DIVE_PAY[1] {
+            DIVE_GOOD
+        } else {
+            DIVE_EARLY
+        }
+    }
+}
+
 /// Something worth telling (the log, the sounds a later version has).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ev {
     Go,
-    Lap { ship: u8, lap: i16, time: u32 },
-    Finish { ship: u8, place: u8, time: u32 },
-    Fell { ship: u8 },
-    Wall { ship: u8 },
-    Boost { ship: u8 },
+    Lap {
+        ship: u8,
+        lap: i16,
+        time: u32,
+    },
+    Finish {
+        ship: u8,
+        place: u8,
+        time: u32,
+    },
+    Fell {
+        ship: u8,
+    },
+    Wall {
+        ship: u8,
+    },
+    Boost {
+        ship: u8,
+    },
+    /// Flown out over the fence (it explodes).
+    Out {
+        ship: u8,
+    },
+    /// A dive's charge paid ([`DIVE_EARLY`], [`DIVE_GOOD`] and
+    /// [`DIVE_PERFECT`] at touchdown, [`DIVE_LATE`] when let go on the
+    /// road): the sling's step it paid and the charge in metres (before
+    /// the bonus).
+    Dive {
+        ship: u8,
+        grade: u8,
+        step: u8,
+        metres: u8,
+    },
 }
 
 /// A race.
@@ -851,6 +1144,9 @@ impl Race {
         let tick = self.tick;
         let rw = REWARD;
         let mut ev: Option<Ev> = None;
+        // A dive's pay has its own slot: a wall, a pad or the lap line
+        // in the same tick must not hide it.
+        let mut dive_ev: Option<Ev> = None;
         let mut fin: Option<u32> = None;
         {
             let sh = &mut self.ships[i];
@@ -867,10 +1163,12 @@ impl Race {
                 // Falling: no road, no control; put back after a moment.
                 sh.lose_carve();
                 sh.fall = sh.fall.saturating_add(1);
-                sh.vh -= GRAV;
-                sh.h = sh.h.saturating_add(sh.vh);
-                let (vs, _) = sh.v_track();
-                sh.s += vs.max(0) / 2;
+                if sh.out == 0 {
+                    sh.vh -= GRAV;
+                    sh.h = sh.h.saturating_add(sh.vh);
+                    let (vs, _) = sh.v_track();
+                    sh.s += vs.max(0) / 2;
+                }
                 if sh.fall > FALL_TICKS {
                     respawn(sh, tr);
                 }
@@ -880,6 +1178,91 @@ impl Race {
             let here = tr.seg(tr.index(sh.s));
             let spot = tr.at(sh.s);
             let grounded = sh.h < HOVER + FM * 3 / 10;
+
+            // The dive: L and R pressed together in the air (or a finger
+            // put in the middle of the touch strip) pulls the ship down
+            // and charges while held; the charge is paid as a sling, with
+            // a bonus when let go just before touchdown.
+            let both = matches!(ctl.carve, Carve::Both | Carve::Keep);
+            // A charge kept on the road is paid when the dive is let go
+            // (or has been held there for DIVE_KEEP ticks).
+            if sh.hold > 0 {
+                if !both || sh.hold >= DIVE_KEEP {
+                    let (step, metres) = sh.dive_pay(DIVE_LATE, &rw);
+                    dive_ev = Some(Ev::Dive {
+                        ship: i as u8,
+                        grade: DIVE_LATE,
+                        step,
+                        metres,
+                    });
+                } else {
+                    sh.hold += 1;
+                }
+            }
+            if grounded {
+                let on_road = here.kind & GAP == 0
+                    && sh.out == 0
+                    && sh.x.abs() <= spot.half * 256 + FM * 3 / 10;
+                if sh.fly > 0 && sh.dive >= DIVE_MIN && sh.high && on_road && sh.charge > 0 {
+                    if sh.dove == 0 {
+                        // Held to the ground: the charge is kept.
+                        sh.hold = 1;
+                    } else {
+                        let grade = Land {
+                            k: sh.dove,
+                            s: 0,
+                            x: 0,
+                            road: true,
+                        }
+                        .grade();
+                        let (step, metres) = sh.dive_pay(grade, &rw);
+                        dive_ev = Some(Ev::Dive {
+                            ship: i as u8,
+                            grade,
+                            step,
+                            metres,
+                        });
+                    }
+                } else if sh.fly > 0 && sh.hold == 0 {
+                    sh.charge = 0;
+                }
+                sh.after = 0;
+                sh.fly = 0;
+                sh.high = false;
+                sh.peak = 0;
+                sh.dive = 0;
+                sh.dove = 0;
+            } else {
+                sh.fly = sh.fly.saturating_add(1);
+                sh.peak = sh.peak.max(sh.h);
+                if sh.h >= HOVER + DIVE_HIGH {
+                    sh.high = true;
+                }
+                if sh.diving() {
+                    if both {
+                        sh.dive = sh.dive.saturating_add(1);
+                        sh.charge = (sh.charge + (-sh.vh).max(0)).min(DIVE_CHARGE_MAX);
+                    } else {
+                        // Let go: the last held tick's fall is still
+                        // charge; `after` counts only what follows.
+                        sh.dove = 1;
+                        sh.charge = (sh.charge + (-sh.vh).max(0)).min(DIVE_CHARGE_MAX);
+                        sh.after = 0;
+                    }
+                } else if both && !matches!(was, Carve::Both | Carve::Keep) && sh.hold == 0 {
+                    // A new dive, or one let go and pressed again: that
+                    // goes on charging from what it had.
+                    if sh.dive == 0 {
+                        sh.charge = 0;
+                    }
+                    sh.dive = sh.dive.max(1);
+                    sh.dove = 0;
+                    sh.after = 0;
+                } else if sh.dove > 0 {
+                    sh.dove = sh.dove.saturating_add(1);
+                    sh.after = (sh.after + (-sh.vh).max(0)).min(DIVE_CHARGE_MAX);
+                }
+            }
 
             // The carve: a press at speed starts it, letting go slings
             // and settles, the air or a crawl ends it (a wall: below).
@@ -902,8 +1285,7 @@ impl Race {
             } else if ctl.carve == Carve::Off {
                 let step = heat_step(sh.heat);
                 if step > 0 {
-                    sh.sling = rw.ticks[usize::from(step - 1)];
-                    sh.sling_step = step;
+                    sh.sling_add(step, &rw);
                 }
                 let dir = i32::from(sh.carve);
                 let held = sh.held;
@@ -976,12 +1358,14 @@ impl Race {
             let slinging = sh.sling > 0 && !ctl.brake_l && !ctl.brake_r;
             if sh.sling > 0 {
                 if slinging {
-                    let k = usize::from(sh.sling_step.clamp(1, 3) - 1);
-                    vtop = vtop.max(own_top * rw.top[k] / 1024);
+                    let k = usize::from(sh.chain.max(sh.sling_step).clamp(1, CHAIN_MAX) - 1);
+                    vtop = vtop.max(own_top * CHAIN_TOP[k] / 1024);
                 }
                 sh.sling -= 1;
                 if sh.sling == 0 {
                     sh.sling_step = 0;
+                    sh.chain = 0;
+                    sh.sling_full = 0;
                 }
             }
             if (ctl.thrust || slinging) && grounded {
@@ -1071,9 +1455,14 @@ impl Race {
             sh.pitch = at.pitch;
             sh.vh += (i64::from(vs.max(0)) * i64::from(dp) / 10_430) as i32;
             sh.vh -= GRAV;
+            if sh.diving() && !grounded {
+                sh.vh -= GRAV * (DIVE_GRAV - 1);
+                sh.vh = sh.vh.max(-DIVE_FALL_MAX);
+            }
             let seg = tr.seg(at.seg);
             let off = sh.x.abs() > at.half * 256 + FM * 3 / 10;
-            let floor = seg.kind & GAP == 0 && !off;
+            // A ship flown out over the fence has no road under it.
+            let floor = seg.kind & GAP == 0 && !off && sh.out == 0;
             if floor && sh.h > -FM / 2 {
                 if sh.h < HOVER {
                     sh.vh += (HOVER - sh.h) / 8 - sh.vh / 4;
@@ -1105,7 +1494,25 @@ impl Race {
                 } else {
                     seg.kind & WALL_R != 0
                 };
-                if has && sh.x * side > lim && sh.fall == 0 {
+                // A wall holds a ship from the road's side only: one already
+                // further out than WALL_REACH past it (it left over an open
+                // edge) stays out over the drop and falls.
+                let near = sh.x * side <= lim + WALL_REACH;
+                if has && sh.x * side > lim && near && sh.fall == 0 {
+                    if sh.out == side as i8 {
+                        // Already over it.
+                        continue;
+                    }
+                    if seg.kind & ROOF == 0 && sh.h > WALL_TOP && sh.out == 0 {
+                        // Higher than the fence: over it, out of the track.
+                        // Clipping it costs most of the sideways speed, so
+                        // the ship comes down (and explodes) close by.
+                        sh.out = side as i8;
+                        sh.gone = 0;
+                        let (vs2, vx2) = sh.v_track();
+                        sh.set_v_track(vs2, vx2 / 4);
+                        continue;
+                    }
                     let (vs2, vx2) = sh.v_track();
                     sh.x = lim * side;
                     let into = (vx2 * side).max(0);
@@ -1122,9 +1529,46 @@ impl Race {
                     }
                 }
             }
+            if sh.out != 0 && sh.fall == 0 {
+                let side = i32::from(sh.out);
+                if sh.h > WALL_TOP && sh.x * side <= lim {
+                    // Flown back in over the fence: it may land again.
+                    sh.out = 0;
+                } else {
+                    // Below the fence's top it stays outside it.
+                    if sh.h <= WALL_TOP && sh.x * side < half + SHIP_HW {
+                        let (vs2, vx2) = sh.v_track();
+                        sh.x = side * (half + SHIP_HW);
+                        sh.set_v_track(vs2, if vx2 * side > 0 { vx2 } else { 0 });
+                    }
+                    sh.gone = sh.gone.saturating_add(1);
+                    if sh.h < FM || sh.gone > OUT_TICKS {
+                        // Down at the road's level or gone too long: it
+                        // explodes, and is put back as after a fall.
+                        sh.fall = 1;
+                        sh.gone = 0;
+                        sh.vh = 0;
+                        sh.lose_carve();
+                        ev = Some(Ev::Out { ship: i as u8 });
+                    }
+                }
+            }
             if wall_into > CARVE_WALL_SPEED {
-                // A hard hit ends a carve; its heat is lost.
+                // A hard hit ends a carve; its heat is lost. It also costs
+                // a running sling one level of its chain (the last ends it).
                 sh.lose_carve();
+                if sh.sling > 0 {
+                    let l = sh.chain.max(sh.sling_step);
+                    if l <= 1 {
+                        sh.sling = 0;
+                        sh.sling_step = 0;
+                        sh.chain = 0;
+                        sh.sling_full = 0;
+                    } else {
+                        sh.chain = l - 1;
+                        sh.sling_step = sh.sling_step.min(l - 1);
+                    }
+                }
             }
             if sh.carve != 0 {
                 // Heat: how far the path really turned in the world this
@@ -1136,6 +1580,11 @@ impl Race {
                 let turned = dth * d + sh.lean_in(d) - lean0;
                 let v = mag(sh.vf, sh.vl).min(i64::from(CARVE_FULL_SPEED));
                 let gain = i64::from(turned) * v / i64::from(CARVE_FULL_SPEED);
+                // Heat never goes down while the carve lasts, except when
+                // a wall pushes the path back (a brush; a hard hit ended
+                // the carve above): leaning against the carve through the
+                // next bend costs nothing (the owner's rule, 2026-12-10).
+                let gain = if wall_into > 0 { gain } else { gain.max(0) };
                 sh.heat = (i64::from(sh.heat) + gain).clamp(0, i64::from(HEAT_3)) as i32;
             }
             if wall_hit > 0 {
@@ -1206,6 +1655,9 @@ impl Race {
                 self.phase = Phase::Done;
             }
         }
+        if let Some(e) = dive_ev {
+            self.note(e);
+        }
         if let Some(e) = ev {
             self.note(e);
         }
@@ -1224,6 +1676,8 @@ impl Race {
                 let (sa, sb) = (&self.ships[a], &self.ships[b]);
                 if sa.fall > 0
                     || sb.fall > 0
+                    || sa.out != 0
+                    || sb.out != 0
                     || sa.ghost > 0
                     || sb.ghost > 0
                     || sa.finished()
@@ -1291,6 +1745,36 @@ impl Race {
     /// reached). It never pulls one air brake alone (the player cannot),
     /// and presses only with the class's room to both walls.
     pub fn drive(&self, i: usize) -> Ctl {
+        let mut c = self.drive_carve(i);
+        // The rivals' dive (ship 0, a stand-in for the player, never
+        // dives): from the top of a high flight, let go a few ticks
+        // before touchdown, as their class's row of DIVE_AIM says.
+        let sh = &self.ships[i];
+        let k = self.class as usize;
+        // The pack (pace under 1024) does not dive: since a dive pays
+        // whenever it is let go (2026-12-12), its dives would close the
+        // gap to the fronts.
+        let aim = if i == 0 || sh.pace < 1024 {
+            0
+        } else {
+            DIVE_AIM[k][(i - 1) % 3]
+        };
+        if aim > 0
+            && sh.fall == 0
+            && sh.out == 0
+            && sh.vh < 0
+            && (sh.high || sh.h >= HOVER + DIVE_HIGH)
+            && (0..8).all(|d| self.tr().seg(self.tr().index(sh.s) + d).kind & GAP == 0)
+        {
+            let clear = sh.h - (HOVER + FM * 3 / 10);
+            if clear / (-sh.vh).max(1) > i32::from(aim) {
+                c.carve = Carve::Both;
+            }
+        }
+        c
+    }
+
+    fn drive_carve(&self, i: usize) -> Ctl {
         let mut c = self.drive_plain(i);
         // No air brake on one side alone: the player cannot pull one.
         let both = c.brake_l && c.brake_r;
@@ -1303,8 +1787,9 @@ impl Race {
             let k = tr.index(sh.s);
             turn(tr.seg(k).yaw, tr.seg(k + n).yaw)
         };
-        // Room to the wall on side `side` (-1 left, 1 right).
-        let half = tr.at(sh.s).half * 256;
+        // Room to the wall on side `side` (-1 left, 1 right), counted as
+        // on the road the pilots were made for ([`pilot_half`]).
+        let half = pilot_half(tr.at(sh.s).half * 256);
         let room = |side: i32| half - sh.x * side;
         let side = |dir: i32| if dir < 0 { Carve::Left } else { Carve::Right };
         let dir = i32::from(sh.carve);
@@ -1360,7 +1845,8 @@ impl Race {
         let at = tr.at(st);
         // The narrowest of here, halfway and the look point: a road that
         // narrows ahead must not hold the aim past its wall.
-        let half = at.half.min(tr.half(sh.s)).min(tr.half(sh.s + look / 2)) * 256;
+        let real = at.half.min(tr.half(sh.s)).min(tr.half(sh.s + look / 2)) * 256;
+        let half = pilot_half(real);
         // Carving, the aim keeps clear of the room the carve needs, so the
         // carve is not let go (into a wall) by the room rule.
         let edge = if sh.carve != 0 {
@@ -1387,7 +1873,7 @@ impl Race {
         // The recharge lane close ahead.
         let ahead = tr.seg(at.seg);
         if sh.shield < 400 && ahead.kind & CHARGE != 0 {
-            tx = -half + FM * 2;
+            tx = -real + FM * 2;
         }
         // Room to pass: steer round a ship close ahead. And no ramming:
         // a ship ahead in this one's own track (it would touch it as it
@@ -1530,7 +2016,7 @@ impl Race {
         let v = vs.max(mps(10));
         let look = FM * 20 + v * 40;
         let st = sh.s + look;
-        let room = (tr.at(st).half * 256 - FM * 2).max(0);
+        let room = (pilot_half(tr.at(st).half * 256) - FM * 2).max(0);
         let tx = tr.line(st).clamp(-room, room);
         let psi_want = (i64::from(tx - sh.x) * 10_430 / i64::from(look)) as i32;
         let psi_want = psi_want.clamp(-4_000, 4_000);
@@ -1635,10 +2121,22 @@ fn respawn(sh: &mut Ship, tr: &Track) {
     sh.psi = 0;
     sh.rate = 0;
     sh.fall = 0;
+    sh.out = 0;
+    sh.gone = 0;
+    sh.fly = 0;
+    sh.high = false;
+    sh.peak = 0;
+    sh.charge = 0;
+    sh.hold = 0;
+    sh.after = 0;
+    sh.dive = 0;
+    sh.dove = 0;
     sh.ghost = 90;
     sh.boost = 0;
     sh.lose_carve();
     sh.sling = 0;
     sh.sling_step = 0;
+    sh.chain = 0;
+    sh.sling_full = 0;
     sh.pitch = tr.at(s).pitch;
 }

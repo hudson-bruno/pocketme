@@ -702,3 +702,196 @@ fn drawing_in_given_planes_is_drawing_in_the_views_own() {
         }
     }
 }
+
+// ---- Stretched drawing (`draw_in_stretched`) ----------------------------------
+
+/// CAMBER's choices with back faces found from the corners (right for
+/// any matrix, stretched or not).
+struct CamberCorners;
+impl Setup for CamberCorners {
+    type Sums = Checked;
+    const NEAR: i32 = M8 / 4;
+    const LENS: Lens = Lens::Fast;
+    const CULL: Cull = Cull::Corners;
+    const DEPTH: Depth = Depth::Farthest;
+    const SEAM_PROOF: bool = true;
+    const SCALE: bool = false;
+    const INSIDE_SHORTCUT: bool = false;
+}
+
+/// A strong squash or stretch: each factor 0.45 to 1.8.
+fn stretch(d: &mut Dice) -> [i32; 3] {
+    [d.range(115, 460), d.range(115, 460), d.range(115, 460)]
+}
+
+/// A random object 3 to 10 m in front of an eye at the origin.
+fn in_front(d: &mut Dice, n: usize) -> (Camera, Object<'static>) {
+    let (_, o) = random_scene(d, n);
+    let cam = Camera {
+        pos: [0, 0, 0],
+        rot: Mat3::IDENTITY,
+    };
+    let o = Object {
+        pos: [
+            d.range(-900, 900),
+            d.range(-700, 700),
+            d.range(3 * M8, 10 * M8),
+        ],
+        ..o
+    };
+    (cam, o)
+}
+
+#[test]
+fn a_stretch_scales_the_columns_of_a_turn() {
+    let mut d = Dice(0x57E);
+    for _ in 0..2000 {
+        let rot = Mat3::rotation(d.next() as u16, d.next() as u16, d.next() as u16);
+        assert_eq!(rot.stretched([256; 3]), rot);
+        let k = stretch(&mut d);
+        let v = [d.range(-600, 600), d.range(-600, 600), d.range(-600, 600)];
+        let a = rot.stretched(k).apply(v);
+        let b = rot.apply([v[0] * k[0] / 256, v[1] * k[1] / 256, v[2] * k[2] / 256]);
+        for c in 0..3 {
+            assert!((a[c] - b[c]).abs() <= 4, "{rot:?} {k:?} {v:?}: {a:?} {b:?}");
+        }
+    }
+}
+
+/// The three cubes stretched by `k`, seen from 4 m behind, drawn by a
+/// renderer with the setup `C`.
+fn look_at_stretched<C: Setup>(k: [i32; 3]) -> [Option<(f64, f64)>; 4] {
+    let view = View::new(FULL, 96);
+    let planes = view.clip_planes_at(C::NEAR);
+    let cam = Camera {
+        pos: [0, 0, -4 * M8],
+        rot: Mat3::IDENTITY,
+    };
+    let mut r = Box::new(Renderer::<C, 48, 112>::new());
+    let mut f = blank();
+    let o = cubes(Mat3::IDENTITY);
+    assert!(r.draw_in_stretched(&mut f, &view, &planes, &cam, &flat(), &o, 40 * M8, k));
+    middles(&f)
+}
+
+fn a_stretched_cube_is_drawn_stretched<C: Setup>() {
+    let (cx, cy) = (80.0, 60.0);
+    let rest = look_at_stretched::<C>([256; 3]);
+    let wide = look_at_stretched::<C>([512, 256, 256]);
+    let low = look_at_stretched::<C>([256, 128, 256]);
+    // Twice as wide: the +x cube (1 m right) twice as far right of the
+    // middle; the +y cube stays where it was.
+    let (x0, _) = rest[1].expect("+x cube");
+    let (x1, _) = wide[1].expect("stretched +x cube");
+    let ratio = (x1 - cx) / (x0 - cx);
+    assert!((1.85..2.15).contains(&ratio), "{x0} -> {x1}: {ratio}");
+    let (_, y0) = rest[2].expect("+y cube");
+    let (_, y1) = wide[2].expect("+y cube, x stretched");
+    assert!((y1 - y0).abs() < 0.5, "{y0} -> {y1}");
+    // Half as tall: the +y cube half as far above the middle.
+    let (_, y2) = low[2].expect("squashed +y cube");
+    let ratio = (cy - y2) / (cy - y0);
+    assert!((0.42..0.58).contains(&ratio), "{y0} -> {y2}: {ratio}");
+}
+
+#[test]
+fn a_stretched_cube_is_drawn_stretched_with_either_rule_for_back_faces() {
+    a_stretched_cube_is_drawn_stretched::<Standard>();
+    a_stretched_cube_is_drawn_stretched::<Camberish>();
+}
+
+#[test]
+fn an_unstretched_stretch_draws_what_draw_in_draws() {
+    fn same<C: Setup>(seed: u64) {
+        let view = FIXED_VIEW;
+        let planes = view.clip_planes_at(C::NEAR);
+        let sh = common::lit();
+        let mut a = Box::new(Renderer::<C, 48, 112, 16, Counts>::new());
+        let mut b = Box::new(Renderer::<C, 48, 112, 16, Counts>::new());
+        let mut d = Dice(seed);
+        for n in 0..1500 {
+            let (cam, o) = random_scene(&mut d, n);
+            let (mut fa, mut fb) = (blank(), blank());
+            a.begin();
+            b.begin();
+            let da = a.draw_in(&mut fa, &view, &planes, &cam, &sh, &o, 200 * M8);
+            let db =
+                b.draw_in_stretched(&mut fb, &view, &planes, &cam, &sh, &o, 200 * M8, [256; 3]);
+            assert_eq!(da, db, "scene {n}");
+            assert!(fa.0 == fb.0, "scene {n}");
+            assert_eq!(a.stats, b.stats, "scene {n}");
+        }
+    }
+    same::<Camberish>(0x1D1);
+    same::<Standard>(0x1D2);
+}
+
+#[test]
+fn back_faces_of_a_stretched_model_are_the_right_ones() {
+    // Faces' directions turned by the cofactor of the stretch drop the
+    // same back faces as the corners do, even under a strong squash
+    // (rounding aside, for faces seen almost edge on). The stretch
+    // folded into the turn alone gets the corners right but the faces'
+    // directions wrong: it drops front faces and keeps back ones.
+    let (view, planes) = (FIXED_VIEW, FIXED_PLANES);
+    let sh = flat();
+    let mut rn = Box::new(Renderer::<Camberish, 48, 112>::new());
+    let mut rc = Box::new(Renderer::<CamberCorners, 48, 112>::new());
+    let mut d = Dice(0x5C0);
+    let (mut good, mut folded) = (0, 0);
+    for n in 0..1000 {
+        let (cam, o) = in_front(&mut d, n);
+        let k = stretch(&mut d);
+        let (mut a, mut b, mut c) = (blank(), blank(), blank());
+        let da = rn.draw_in_stretched(&mut a, &view, &planes, &cam, &sh, &o, 200 * M8, k);
+        let db = rc.draw_in_stretched(&mut b, &view, &planes, &cam, &sh, &o, 200 * M8, k);
+        assert_eq!(da, db, "scene {n}");
+        assert_eq!(painted_outside(&a, &view.area), None);
+        if a.0 != b.0 {
+            good += 1;
+        }
+        let f = Object {
+            rot: o.rot.stretched(k),
+            ..o
+        };
+        rn.draw_in(&mut c, &view, &planes, &cam, &sh, &f, 200 * M8);
+        if c.0 != b.0 {
+            folded += 1;
+        }
+    }
+    assert!(good <= 10, "{good} of 1000 pictures differ");
+    assert!(
+        folded > good + 100,
+        "folded into the turn: {folded}, stretched: {good}"
+    );
+}
+
+#[test]
+fn a_stretched_object_out_of_its_resting_ball_is_still_drawn() {
+    // The stone just beyond `far`, stretched about 2 times along its
+    // forward axis: its near tip comes back inside `far`, so its grown
+    // ball must not leave it out.
+    let view = View::new(FULL, 96);
+    let planes = view.clip_planes_at(Camberish::NEAR);
+    let cam = Camera {
+        pos: [0, 0, 0],
+        rot: Mat3::IDENTITY,
+    };
+    let far = 40 * M8;
+    let at = |z: i32| Object {
+        model: &STONE,
+        pos: [0, 0, z],
+        rot: Mat3::IDENTITY,
+        scale: 256,
+        swap: (0, 0),
+    };
+    let mut r = Box::new(Renderer::<Camberish, 48, 112>::new());
+    let mut z = 4 * M8;
+    while r.draw_in(&mut blank(), &view, &planes, &cam, &flat(), &at(z), far) {
+        z += 8;
+    }
+    r.begin();
+    let k = [256, 256, 500];
+    assert!(r.draw_in_stretched(&mut blank(), &view, &planes, &cam, &flat(), &at(z), far, k));
+    assert!(r.stats.front > 0, "{:?}", r.stats);
+}

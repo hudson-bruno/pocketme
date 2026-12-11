@@ -730,13 +730,15 @@ impl Crc32 {
         Self(!0)
     }
 
-    /// Adds bytes to the checksum.
-    pub fn update(&mut self, bytes: &[u8]) {
+    /// Adds bytes to the checksum. Works in a `const` too.
+    pub const fn update(&mut self, bytes: &[u8]) {
         let mut crc = self.0;
-        for &byte in bytes {
-            crc ^= byte as u32;
+        let mut i = 0;
+        while i < bytes.len() {
+            crc ^= bytes[i] as u32;
             crc = (crc >> 4) ^ Self::TABLE[(crc & 15) as usize];
             crc = (crc >> 4) ^ Self::TABLE[(crc & 15) as usize];
+            i += 1;
         }
         self.0 = crc;
     }
@@ -745,6 +747,13 @@ impl Crc32 {
     pub const fn value(&self) -> u32 {
         !self.0
     }
+}
+
+/// The CRC-32 of `bytes` (as [`Crc32`]). Works in a `const` too.
+pub const fn crc32(bytes: &[u8]) -> u32 {
+    let mut c = Crc32::new();
+    c.update(bytes);
+    c.value()
 }
 
 impl Default for Crc32 {

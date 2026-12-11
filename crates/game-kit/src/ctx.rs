@@ -18,7 +18,9 @@ const MIN_FRAME: usize = field_end!(GameFrame, spare);
 /// (as far as the console's `size` says; anything the console does not
 /// have reads as 0) and writes the game's wishes back at the end.
 pub struct Ctx {
-    f: GameFrame,
+    pub(crate) f: GameFrame,
+    /// How many bytes of the frame the console really gave.
+    size: usize,
     input: Input,
     /// How many bytes of `input` the console really gave.
     input_size: usize,
@@ -219,6 +221,7 @@ impl Ctx {
         }
         Some(Ctx {
             f,
+            size,
             input,
             input_size,
         })
@@ -241,6 +244,21 @@ impl Ctx {
             (*raw).ask_hint = self.f.ask_hint;
             (*raw).ask_colour = self.f.ask_colour;
         }
+        if self.size >= field_end!(GameFrame, bank_len) {
+            // SAFETY: the console's frame holds the version 4 fields.
+            unsafe {
+                (*raw).sound_len = self.f.sound_len;
+                (*raw).bank_len = self.f.bank_len;
+            }
+        }
+    }
+
+    // ---- Sound ---------------------------------------------------------
+
+    /// This call's sound commands ([`crate::sound`]). With a console that
+    /// makes no sound (or a version 3 one) every command is dropped.
+    pub fn sound(&mut self) -> crate::sound::Sound<'_> {
+        crate::sound::Sound { ctx: self }
     }
 
     // ---- Picture and palette ---------------------------------------------

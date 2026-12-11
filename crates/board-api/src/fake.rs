@@ -728,7 +728,37 @@ pub struct FakeBoard {
     #[cfg(feature = "gps")]
     pub gps: crate::Absent,
     #[cfg(feature = "sound")]
-    pub audio: crate::Absent,
+    pub audio: FakeAudio,
+}
+
+/// Sound out that counts what it is given (feature `sound`).
+#[cfg(feature = "sound")]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FakeAudio {
+    /// Samples taken so far.
+    pub taken: u64,
+    /// Of them, samples louder than 1,000.
+    pub loud: u64,
+    /// The loudest sample.
+    pub peak: u16,
+    /// Takes nothing while set (a full buffer).
+    pub full: bool,
+}
+
+#[cfg(feature = "sound")]
+impl crate::optional::Audio for FakeAudio {
+    fn push(&mut self, samples: &[i16]) -> usize {
+        if self.full {
+            return 0;
+        }
+        for &v in samples {
+            let a = v.unsigned_abs();
+            self.peak = self.peak.max(a);
+            self.loud += u64::from(a > 1000);
+        }
+        self.taken += samples.len() as u64;
+        samples.len()
+    }
 }
 
 impl FakeBoard {
@@ -754,7 +784,7 @@ impl Board for FakeBoard {
     #[cfg(feature = "gps")]
     type Gps = crate::Absent;
     #[cfg(feature = "sound")]
-    type Audio = crate::Absent;
+    type Audio = FakeAudio;
 
     fn parts(&mut self) -> Parts<'_, Self> {
         self.parts_and_lent().0

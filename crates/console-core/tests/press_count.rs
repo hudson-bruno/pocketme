@@ -387,7 +387,7 @@ fn pause_menu_presses_count_once_and_never_reach_the_game() {
                 want = if up {
                     want.saturating_sub(1)
                 } else {
-                    (want + 1).min(2)
+                    (want + 1).min(common::QUIT_LINE as u8)
                 };
                 assert_eq!(sim.console.game().menu_item(), want, "seed {seed}");
             }

@@ -423,7 +423,7 @@ fn rivals_steer() {
                     while let Some(e) = r.take_ev() {
                         match e {
                             Ev::Wall { ship } if ship > 0 => riv.walls += 1,
-                            Ev::Fell { ship } if ship > 0 => riv.falls += 1,
+                            Ev::Fell { ship } | Ev::Out { ship } if ship > 0 => riv.falls += 1,
                             Ev::Boost { ship } if ship > 0 => riv.boosts += 1,
                             _ => {}
                         }

@@ -1,5 +1,6 @@
-//! The settings app (feature `settings`): brightness, the boot animation
-//! (with `boot-gather`), the Player 1 gamepad (pair and forget), and a
+//! The settings app (feature `settings`): brightness, the sound volume
+//! (with `sound`), the boot animation (with `boot-gather`), the Player 1
+//! gamepad (pair and forget), and a
 //! page about the console.
 //!
 //! Entry ([`Entry::Tiles`], placement E): two system tiles in the home
@@ -36,10 +37,14 @@ use board_api::pair::{PAD_NAME_MAX, PairFail, PairReq, PairState, SavedPad};
 use console_video::Frame;
 
 use crate::gfx::{self, CX, PAD_ICON, SUN_ICON, Text};
+#[cfg(feature = "sound")]
+use crate::gfx::{SPEAKER_ICON, SPEAKER_OFF_ICON};
 use crate::input::{Input, act};
 use crate::theme::{
     BAR_H, BAR_Y, BRIGHT_STEPS, GOLD, INK, LINE, MUTE, NAME_Y, OK, PANEL, PAPER, TAG_Y, TILE, WARN,
 };
+#[cfg(feature = "sound")]
+use crate::theme::{VOLUME_DEFAULT, VOLUME_MAX};
 
 /// How many pad slots the underlying store can hold (pad-store `MAX_PADS`).
 pub const PLACES: u8 = 4;
@@ -119,6 +124,9 @@ impl SystemTile {
 #[repr(u8)]
 pub enum MainLine {
     Bright,
+    /// Only with `sound`.
+    #[cfg(feature = "sound")]
+    Volume,
     /// Only with `boot-gather` (without it there is no animation to
     /// choose).
     #[cfg(feature = "boot-gather")]
@@ -127,10 +135,14 @@ pub enum MainLine {
 }
 
 /// The SETTINGS page's lines, from the top.
-#[cfg(feature = "boot-gather")]
-pub const MAIN_LINES: &[MainLine] = &[MainLine::Bright, MainLine::Anim, MainLine::About];
-#[cfg(not(feature = "boot-gather"))]
-pub const MAIN_LINES: &[MainLine] = &[MainLine::Bright, MainLine::About];
+pub const MAIN_LINES: &[MainLine] = &[
+    MainLine::Bright,
+    #[cfg(feature = "sound")]
+    MainLine::Volume,
+    #[cfg(feature = "boot-gather")]
+    MainLine::Anim,
+    MainLine::About,
+];
 /// How many lines the SETTINGS page has.
 pub const MAIN_ROWS: u8 = MAIN_LINES.len() as u8;
 /// The ABOUT line's place on the SETTINGS page.
@@ -186,6 +198,9 @@ impl AppPage {
 pub struct Out {
     /// The player set this brightness step.
     pub bright: Option<u8>,
+    /// The player set this volume (0 off .. `VOLUME_MAX`; only with
+    /// `sound`).
+    pub volume: Option<u8>,
     /// The player set this boot animation (0 FULL, 1 SHORT, 2 OFF; only
     /// with `boot-gather`).
     pub anim: Option<u8>,
@@ -200,6 +215,13 @@ pub struct Ctx {
     pub now_us: u64,
     /// Brightness step, 0 (dimmest) to `BRIGHT_STEPS - 1`.
     pub step: u8,
+    /// Sound volume, 0 (off) to `theme::VOLUME_MAX` (shown only with
+    /// `sound`).
+    pub volume: u8,
+    /// The volume a touch on the speaker brings back when it is off (0:
+    /// none kept, the default comes back). The console keeps it, so the
+    /// menus and this page share it.
+    pub unmute: u8,
     /// Boot animation: 0 FULL, 1 SHORT, 2 OFF (0 without `boot-gather`).
     pub anim: u8,
 }
@@ -538,6 +560,8 @@ impl App {
         let mut step = c.step;
         #[allow(unused_mut)]
         let mut anim = c.anim;
+        #[cfg(feature = "sound")]
+        let mut vol = c.volume;
         let top = BRIGHT_STEPS - 1;
         let ok = input.acts & act::OK != 0;
         match MAIN_LINES[usize::from(self.sel.min(last))] {
@@ -550,6 +574,18 @@ impl App {
                 }
                 if ok {
                     step = if step >= top { 0 } else { step + 1 };
+                }
+            }
+            #[cfg(feature = "sound")]
+            MainLine::Volume => {
+                if input.acts & act::LEFT != 0 {
+                    vol = vol.saturating_sub(1);
+                }
+                if input.acts & act::RIGHT != 0 {
+                    vol = (vol + 1).min(VOLUME_MAX);
+                }
+                if ok {
+                    vol = if vol >= VOLUME_MAX { 0 } else { vol + 1 };
                 }
             }
             #[cfg(feature = "boot-gather")]
@@ -577,6 +613,21 @@ impl App {
                         step = s;
                     }
                 }
+                #[cfg(feature = "sound")]
+                MainLine::Volume => match volume_hit(x) {
+                    VolumeHit::Bar(v) => vol = v,
+                    // The speaker: off, or back on.
+                    // (The console remembers the step it had.)
+                    VolumeHit::Speaker if vol > 0 => vol = 0,
+                    VolumeHit::Speaker => {
+                        vol = if c.unmute > 0 {
+                            c.unmute.min(VOLUME_MAX)
+                        } else {
+                            VOLUME_DEFAULT
+                        };
+                    }
+                    VolumeHit::Words => {}
+                },
                 #[cfg(feature = "boot-gather")]
                 MainLine::Anim => anim = chip_at(x).unwrap_or((anim + 1) % 3),
                 MainLine::About => self.go(AppPage::About, 0),
@@ -589,8 +640,19 @@ impl App {
         {
             step = s;
         }
+        #[cfg(feature = "sound")]
+        if let (Some(d), Some((x, _))) = (input.drag, input.touch)
+            && main_row_at(d.from.1).map(|r| MAIN_LINES[usize::from(r)]) == Some(MainLine::Volume)
+            && let VolumeHit::Bar(v) = volume_hit(x)
+        {
+            vol = v;
+        }
         if step != c.step {
             out.bright = Some(step);
+        }
+        #[cfg(feature = "sound")]
+        if vol != c.volume {
+            out.volume = Some(vol);
         }
         if anim != c.anim {
             out.anim = Some(anim);
@@ -867,6 +929,25 @@ impl App {
                         }
                     }
                 }
+                #[cfg(feature = "sound")]
+                MainLine::Volume => {
+                    f.text(TEXT_X, ty, "VOLUME", ink);
+                    let speaker = if c.volume == 0 {
+                        SPEAKER_OFF_ICON
+                    } else {
+                        SPEAKER_ICON
+                    };
+                    speaker.draw(f, SUN_X, y + 4, 1, speaker.h, quiet);
+                    for b in 0..VOLUME_MAX {
+                        let (x, bh) = (bright_bar_x(b), 3 + u16::from(b));
+                        let top = y + 11 - bh as i16;
+                        if b < c.volume {
+                            f.rect(x, top, BRIGHT_BAR_W, bh, ink);
+                        } else {
+                            f.outline(x, top, BRIGHT_BAR_W, bh, if on { INK } else { LINE });
+                        }
+                    }
+                }
                 #[cfg(feature = "boot-gather")]
                 MainLine::Anim => {
                     f.text(TEXT_X, ty, "BOOT ANIMATION", ink);
@@ -889,6 +970,8 @@ impl App {
         }
         let help = match MAIN_LINES[usize::from(self.sel.min(MAIN_ROWS - 1))] {
             MainLine::Bright => "CHANGES AT ONCE",
+            #[cfg(feature = "sound")]
+            MainLine::Volume => "TAP THE SPEAKER TO MUTE",
             #[cfg(feature = "boot-gather")]
             MainLine::Anim => "PLAYS AT THE NEXT START",
             MainLine::About => "NAME AND VERSION",
@@ -1508,6 +1591,32 @@ fn bright_step_at(x: u16) -> Option<u8> {
     Some((i as u8).min(BRIGHT_STEPS - 1))
 }
 
+/// What a touch at column `x` on the VOLUME row hits (feature `sound`).
+#[cfg(feature = "sound")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum VolumeHit {
+    /// The word VOLUME: only chooses the row.
+    Words,
+    /// The speaker: mute or unmute.
+    Speaker,
+    /// A bar: this volume (bar `b` is volume `b + 1`).
+    Bar(u8),
+}
+
+/// The VOLUME row's bars are where the brightness row's are.
+#[cfg(feature = "sound")]
+fn volume_hit(x: u16) -> VolumeHit {
+    let x = x as i16;
+    if x < SUN_X - 2 {
+        VolumeHit::Words
+    } else if x < BRIGHT_X - BRIGHT_BAR_GAP as i16 / 2 {
+        VolumeHit::Speaker
+    } else {
+        let i = (x - BRIGHT_X + BRIGHT_BAR_GAP as i16 / 2) / (BRIGHT_BAR_W + BRIGHT_BAR_GAP) as i16;
+        VolumeHit::Bar((i as u8 + 1).min(VOLUME_MAX))
+    }
+}
+
 /// The value chip `i` on the boot animation row: left edge and width.
 /// They end at the row's right edge.
 #[cfg(feature = "boot-gather")]
@@ -1969,6 +2078,12 @@ mod tests {
         }
         assert!(bright_bar_x(4) + BRIGHT_BAR_W as i16 <= ROW_X + ROW_W as i16 - 2);
         assert!(SUN_X > TEXT_X + gfx::width("BRIGHTNESS", 1) + 4);
+        #[cfg(feature = "sound")]
+        {
+            assert!(SUN_X + (SPEAKER_ICON.w as i16) < BRIGHT_X);
+            assert!(bright_bar_x(VOLUME_MAX - 1) + BRIGHT_BAR_W as i16 <= ROW_X + ROW_W as i16 - 2);
+            assert!(SUN_X - 2 > TEXT_X + gfx::width("VOLUME", 1));
+        }
         // The help line under the SETTINGS rows ends above the bar.
         assert!(main_row_y(MAIN_ROWS) + 6 + 5 <= BAR_Y);
     }

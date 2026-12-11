@@ -19,7 +19,7 @@
 #        - a bare PC (x86_64-unknown-none), "nightly" toolchain.
 #      Both run in parallel and build `core` from source (-Zbuild-std=core).
 #
-# The root Cargo.toml is an explicit virtual workspace covering these 27
+# The root Cargo.toml is an explicit virtual workspace covering these 28
 # crates (excluding boards/cyd, tools/, experiments/, and crates not listed
 # here), with `[profile.dev] opt-level = 2` (keeping overflow checks and
 # debug assertions enabled).
@@ -31,7 +31,7 @@
 #     --cargo-test   Use plain `cargo test` instead of `cargo nextest`
 #     -h, --help     Show this help
 #   CRATE can be a path (e.g. games/mercator, boards/desktop) or a package
-#   name (e.g. mercator, desktop-board). With none, checks all 27 crates.
+#   name (e.g. mercator, desktop-board). With none, checks all 28 crates.
 set -euo pipefail
 
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -50,6 +50,7 @@ CRATES=(
     crates/game-3d
     crates/board-api
     crates/console-video
+    crates/console-sound
     crates/console-core
     boards/desktop
     games/padtest
@@ -80,6 +81,7 @@ SHARED=(
     crates/game-3d
     crates/board-api
     crates/console-video
+    crates/console-sound
     crates/console-core
     crates/game-loader
     crates/settings-store
@@ -113,6 +115,7 @@ LIB_CRATES=(
     crates/game-3d
     crates/board-api
     crates/console-video
+    crates/console-sound
     crates/console-core
     crates/settings-store
     crates/touch-filter
@@ -341,6 +344,14 @@ for c in "${LIB_CRATES[@]}"; do
     fi
 done
 
+# console-core's look without `sound`, as the firmware has it: --all-features
+# above turns `sound` on, which adds the VOLUME lines and picks the golden
+# files with sound (tests/settings.rs).
+if is_selected crates/console-core; then
+    echo "== crates/console-core (settings,boot-gather: the firmware's menus)"
+    run_tests -p console-core --features settings,boot-gather
+fi
+
 # Wait for background chip games build before running crates that read GAME_FILES_DIR.
 if [ -n "$CHIP_PID" ]; then
     rc=0
@@ -392,7 +403,7 @@ run_nostd_target() {
     local c all mode f_args
     for c in "${SHARED_SELECTED[@]}"; do
         case "$c" in
-            *game-api|*game-kit|*game-3d|*touch-filter|*pad-store) all="" ;;
+            *game-api|*game-kit|*game-3d|*console-sound|*touch-filter|*pad-store) all="" ;;
             *console-video) all="swap" ;;
             *console-core) all="$PARTS,swap,boot-gather,settings" ;;
             *pad-proto) all="pair" ;;
