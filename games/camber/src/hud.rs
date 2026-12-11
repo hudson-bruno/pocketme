@@ -4,15 +4,19 @@
 use game_kit::{Frame, W, text_width};
 
 use crate::app::{
-    App, COL_W, END_BOX, END_LINES, END_Y, LINE, Note, PAUSE_BOX, PAUSE_LINES, PAUSE_Y, Page,
-    RESULTS_AFTER, ROW, ROWS_Y, Scene, count_shown, place_colour,
+    App, COL_W, END_BOX, END_LINES, END_Y, FLASH_TICKS, LINE, Note, PAUSE_BOX, PAUSE_LINES,
+    PAUSE_Y, Page, RESULTS_AFTER, Scene, count_shown, place_colour,
 };
 use crate::art::{
     ACCENT, BOOST_UI, ENTRANTS, GOLD, INK, PANEL, PANEL_LIGHT, SEL, SHIELD, SHIELD_LOW, SPARK,
-    TEXT, TEXT_DIM,
+    TEXT, TEXT_DIM, body, chain_colour,
 };
-use crate::race::{HEAT_1, HEAT_2, HEAT_3, LAPS, Mode, Phase, Race, SHIELD_MAX, heat_step};
-use crate::scene::ViewKind;
+use crate::fixed::{cos, hash, sin};
+use crate::race::{
+    BOOST_TICKS, CHAIN_MAX, HEAT_1, HEAT_2, HEAT_3, LAPS, Mode, Phase, Race, SHIELD_MAX, Ship,
+    heat_step,
+};
+use crate::scene::{SpeedFx, ViewKind};
 use crate::track::{FM, TRACKS};
 
 // ---- Text without a heap ---------------------------------------------------------
@@ -114,6 +118,22 @@ fn inked_right(f: &mut Frame, x1: i16, y: i16, s: &str, c: u8, scale: u8) {
     inked(f, x1 - w, y, s, c, scale);
 }
 
+/// The bottom row's gauges lean forwards: a parallelogram, each row
+/// one pixel further right than the row below it, counted from the row
+/// `FOOT` so a gauge's frame, its fill and its marks line up.
+const FOOT: i16 = 116;
+
+/// A slanted box `w` wide and `h` high from (x, y) (its bottom-left at
+/// [`FOOT`] has no shift; rows above it move right).
+fn slant(f: &mut Frame, x: i16, y: i16, w: i16, h: i16, c: u8) {
+    if w <= 0 {
+        return;
+    }
+    for row in y..y + h {
+        f.rect(x + FOOT - row, row, w as u16, 1, c);
+    }
+}
+
 fn panel(f: &mut Frame, b: (i16, i16, u16, u16)) {
     f.rect(b.0, b.1, b.2, b.3, PANEL);
     f.outline(b.0, b.1, b.2, b.3, PANEL_LIGHT);
@@ -188,26 +208,31 @@ fn title(app: &App, f: &mut Frame) {
         ("OPTIONS", None),
         ("LEAVE", None),
     ];
-    let opts: [(&str, Option<&str>); 6] = [
+    let opts: [(&str, Option<&str>); 8] = [
         ("DETAIL", Some(o.detail.name())),
         ("RATE", Some(if o.fast { "60 FPS" } else { "30 FPS" })),
         ("VIEW", Some(o.view.name())),
         ("CATCH-UP", Some(o.catchup.name())),
         ("BACKDROP", Some(o.backdrop.name())),
+        ("SPEED FX", Some(o.fx.name())),
+        ("MAP", Some(if o.map { "ON" } else { "OFF" })),
         ("BACK", None),
     ];
     let lines: &[(&str, Option<&str>)] = if options { &opts } else { &main };
     // The cue slides out and back, a pixel every four pictures.
     let cue = [0, 1, 2, 1][(app.frames / 4 % 4) as usize];
+    // A row: the label over the value, or the label alone in the middle.
+    let (top, pitch) = (app.page.top(), app.page.pitch());
+    let alone = (pitch - 5) / 2;
     for (k, (label, value)) in lines.iter().enumerate() {
-        let y = ROWS_Y + k as i16 * ROW;
+        let y = top + k as i16 * pitch;
         let on = k == usize::from(app.sel);
         if on {
-            f.rect(1, y, w - 3, ROW as u16 - 1, PANEL_LIGHT);
-            f.rect(1, y, 2, ROW as u16 - 1, SEL);
+            f.rect(1, y, w - 3, pitch as u16 - 1, PANEL_LIGHT);
+            f.rect(1, y, 2, pitch as u16 - 1, SEL);
             f.text(
                 4 + cue,
-                y + 1 + if value.is_some() { 0 } else { 3 },
+                y + if value.is_some() { 1 } else { alone },
                 ">",
                 SEL,
             );
@@ -225,16 +250,20 @@ fn title(app: &App, f: &mut Frame) {
                 right(
                     f,
                     COL_W - 5,
-                    y + 7,
+                    y + pitch - 6,
                     s.as_str(),
                     if on { SEL } else { TEXT_DIM },
                     1,
                 );
             }
             None => {
-                f.text(10, y + 4, label, c);
+                f.text(10, y + alone, label, c);
             }
         }
+    }
+    // The options' last rows stand where the best lap is.
+    if options {
+        return;
     }
     let best = app.session_best(o.track, o.class);
     let mut s = Line::new();
@@ -251,7 +280,12 @@ fn title(app: &App, f: &mut Frame) {
 /// The carve's heat, low in the middle: three marks that light up in the
 /// step's colour, the next one filling as the heat grows; during a
 /// sling, the step it pays. Nothing when neither.
-fn carve_marks(f: &mut Frame, sh: &crate::race::Ship, tick: u32, nose: bool) {
+/// With SPEED FX, a sling's lit marks empty as its push runs out.
+fn carve_marks(f: &mut Frame, sh: &Ship, tick: u32, nose: bool, fx: SpeedFx) {
+    if fx != SpeedFx::Off {
+        chain_marks(f, sh, tick, nose);
+        return;
+    }
     if sh.carve == 0 && sh.sling == 0 {
         return;
     }
@@ -268,17 +302,15 @@ fn carve_marks(f: &mut Frame, sh: &crate::race::Ship, tick: u32, nose: bool) {
         lit
     };
     let steps = [0, HEAT_1, HEAT_2, HEAT_3];
-    f.rect(65, 111, 30, 6, INK);
+    slant(f, 63, 111, 30, 6, INK);
     for k in 0..3usize {
-        let x = 66 + 10 * k as i16;
-        f.rect(x, 112, 8, 4, PANEL_LIGHT);
+        let x = 64 + 10 * k as i16;
+        slant(f, x, 112, 8, 4, PANEL_LIGHT);
         if usize::from(step) > k {
-            f.rect(x, 112, 8, 4, lit);
+            slant(f, x, 112, 8, 4, lit);
         } else if sh.carve != 0 && usize::from(step) == k {
             let part = (heat - steps[k]) * 8 / (steps[k + 1] - steps[k]);
-            if part > 0 {
-                f.rect(x, 112, part.min(8) as u16, 4, TEXT_DIM);
-            }
+            slant(f, x, 112, part.min(8) as i16, 4, TEXT_DIM);
         }
     }
     // From the nose the ship is not in the picture: two small sparks rise
@@ -295,10 +327,199 @@ fn carve_marks(f: &mut Frame, sh: &crate::race::Ship, tick: u32, nose: bool) {
     }
 }
 
+/// SPEED FX's carve marks: the three heat steps, lit in the colour of
+/// the chain level a let-go now would reach (during a sling the steps add
+/// to its level), the next one filling as the heat grows. During a sling
+/// without a carve, its level ("X3") in its colour; the time it has left
+/// is the edge's fuse ([`fuse`]). From the nose two sparks rise beside
+/// the marks while carving.
+fn chain_marks(f: &mut Frame, sh: &Ship, tick: u32, nose: bool) {
+    if sh.carve == 0 {
+        if sh.sling > 0 && sh.chain > 0 {
+            let mut s = Line::new();
+            s.push("X").num(u32::from(sh.chain), 1);
+            inked_centre(f, 80, 110, s.as_str(), chain_colour(sh.chain, tick), 1);
+        }
+        return;
+    }
+    let step = heat_step(sh.heat);
+    let reach = if step == 0 {
+        0
+    } else if sh.sling > 0 {
+        (sh.chain.max(sh.sling_step) + step).min(CHAIN_MAX)
+    } else {
+        step
+    };
+    let lit = chain_colour(reach, tick);
+    let steps = [0, HEAT_1, HEAT_2, HEAT_3];
+    slant(f, 63, 111, 30, 6, INK);
+    for k in 0..3usize {
+        let x = 64 + 10 * k as i16;
+        slant(f, x, 112, 8, 4, PANEL_LIGHT);
+        if usize::from(step) > k {
+            slant(f, x, 112, 8, 4, lit);
+        } else if usize::from(step) == k {
+            let part = (sh.heat - steps[k]) * 8 / (steps[k + 1] - steps[k]);
+            slant(f, x, 112, part.min(8) as i16, 4, TEXT_DIM);
+        }
+    }
+    // A running sling: its level above the marks, the one a let-go
+    // reaches beside it.
+    if sh.sling > 0 && sh.chain > 0 {
+        let mut s = Line::new();
+        s.push("X").num(u32::from(sh.chain), 1);
+        if reach > sh.chain {
+            s.push(">").num(u32::from(reach), 1);
+        }
+        inked_centre(f, 80, 103, s.as_str(), chain_colour(sh.chain, tick), 1);
+    }
+    if nose {
+        let c = SPARK[usize::from(step.min(3))];
+        let tall = [1i16, 3, 6, 10][usize::from(step.min(3))] + (tick & 1) as i16;
+        for (x0, way) in [(60i16, -1i16), (99, 1)] {
+            for k in 0..tall {
+                f.rect(x0 + way * (k / 3), 119 - k, 2, 1, c);
+            }
+        }
+    }
+}
+
+/// SPEED FX's fuse: the screen's edge lit in `c` from the middle of the
+/// bottom, up both sides and along the top to its middle; `n` of the 276
+/// pixels a side (all of it: the push just started).
+fn fuse(f: &mut Frame, n: i32, c: u8, thick: i16) {
+    let t = thick.max(1);
+    let b = n.clamp(0, 80);
+    let s = (n - 80).clamp(0, 116);
+    let u = (n - 196).clamp(0, 80);
+    let w = W as i16;
+    if b > 0 {
+        f.rect(80 - b as i16, 120 - t, (2 * b) as u16, t as u16, c);
+    }
+    if s > 0 {
+        f.rect(0, 120 - t - s as i16, t as u16, s as u16, c);
+        f.rect(w - t, 120 - t - s as i16, t as u16, s as u16, c);
+    }
+    if u > 0 {
+        f.rect(0, 0, u as u16, t as u16, c);
+        f.rect(w - u as i16, 0, u as u16, t as u16, c);
+    }
+}
+
+/// SPEED FX's streaks past the screen's edges, from the far end of the
+/// road outwards. They start faint, few and short at 3/4 of the class's
+/// top speed (`r`, 1/1024 of it), a handful at the top itself, and
+/// grow in number, length and brightness all the way past it (a pad's
+/// push, a sling's chain); on a push, half take its colour (`hot`). New
+/// ones every tick.
+fn speed_lines(f: &mut Frame, r: i32, hot: Option<u8>, fx: SpeedFx, tick: u32) {
+    if r < 768 {
+        return;
+    }
+    let n = if r <= 1024 {
+        // (r - 768) / 64, not * 4 / 256: the chip's compiler fails on
+        // the constant -3072 the second folds to.
+        1 + (r - 768) / 64
+    } else {
+        (5 + (r - 1024) * 25 / 836).min(30)
+    };
+    let n = fx.of(n);
+    let p = (r - 768).min(1100);
+    let base = if r < 900 {
+        PANEL_LIGHT
+    } else if r < 1100 {
+        TEXT_DIM
+    } else {
+        TEXT
+    };
+    for k in 0..n as u32 {
+        let h = hash(tick, k);
+        let a = (h & 0xFFFF) as u16;
+        let (dx, dy) = (cos(a), sin(a));
+        let r0 = 58 - p * 14 / 1100 + ((h >> 16) & 15) as i32;
+        let len = 3 + p * 11 / 1100 + ((h >> 20) & 3) as i32;
+        let c = match hot {
+            Some(c) if k & 1 == 0 => c,
+            _ => base,
+        };
+        for t in r0..r0 + len {
+            // Wider than high, like the screen; the road's far end is a
+            // little above the middle.
+            let x = 80 + ((dx * t * 4 / 3) >> 14);
+            let y = 52 + ((dy * t) >> 14);
+            f.pixel(x as i16, y as i16, c);
+        }
+    }
+}
+
+/// SPEED FX's speed gauge under the number, slanted like the shield's:
+/// up to the class's top speed two thirds of it (the mark), the last
+/// third for twice the top; past the top it takes the push's colour
+/// (`over`: a pad's, a sling chain's).
+fn speed_bar(f: &mut Frame, r: i32, over: u8) {
+    const X: i16 = 102;
+    const LEN: i32 = 48;
+    const TOP: i32 = 32;
+    let w = if r <= 1024 {
+        r.max(0) * TOP / 1024
+    } else {
+        (TOP + (r - 1024) * (LEN - TOP) / 1024).min(LEN)
+    };
+    slant(f, X, 111, LEN as i16 + 2, 6, INK);
+    slant(f, X + 1, 112, w.min(TOP) as i16, 4, TEXT);
+    if w > TOP {
+        slant(f, X + 1 + TOP as i16, 112, (w - TOP) as i16, 4, over);
+    }
+    slant(f, X + 1 + TOP as i16, 110, 1, 8, PANEL_LIGHT);
+}
+
 /// The race's numbers: place, lap and time, shield, speed.
 fn hud(app: &App, f: &mut Frame) {
     let race = &app.race;
     let sh = &race.ships[0];
+    let fx = app.opts.fx;
+    let (vs, _) = sh.v_track();
+    let r = (i64::from(vs.max(0)) * 1024 / i64::from(race.class.top().max(1))).min(2048) as i32;
+    let hot = sh.boost > 0 || sh.sling > 0;
+    // A push's colour: a sling chain's level, else a pad's.
+    let push = if sh.sling > 0 {
+        Some(chain_colour(sh.chain.max(1), race.tick))
+    } else if sh.boost > 0 {
+        Some(BOOST_UI)
+    } else {
+        None
+    };
+    if fx != SpeedFx::Off && !app.still() && race.phase == Phase::Run {
+        speed_lines(f, r, push, fx, race.tick);
+    }
+    if fx != SpeedFx::Off {
+        // The fuse: the push's time left burning down the edge, from the
+        // top to the bottom's middle (thicker the longer the chain).
+        if sh.sling > 0 {
+            let full = i32::from(sh.sling_full.max(1));
+            let n = (i32::from(sh.sling) * 276 + full - 1) / full;
+            let c = chain_colour(sh.chain.max(1), race.tick);
+            fuse(f, n, c, 1 + i16::from(sh.chain.min(6)) / 2);
+        } else if sh.boost > 0 {
+            let n = i32::from(sh.boost) * 276 / i32::from(BOOST_TICKS);
+            fuse(f, n, BOOST_UI, 1);
+        }
+    }
+    // The edge flash as a push starts or a chain grows: a thick frame
+    // that thins out, then blinks.
+    if app.flash > 0 && (app.flash > FLASH_TICKS / 3 || app.flash & 2 != 0) {
+        let c = app.flash_c;
+        let t = (1 + i16::from(app.flash) * 5 / i16::from(FLASH_TICKS)).min(5);
+        fuse(f, 276, c, t);
+        // The first ticks also a white inner line.
+        if app.flash > FLASH_TICKS - 4 {
+            let w = W as i16;
+            f.rect(t, t, (w - 2 * t) as u16, 1, TEXT);
+            f.rect(t, 119 - t, (w - 2 * t) as u16, 1, TEXT);
+            f.rect(t, t, 1, (120 - 2 * t) as u16, TEXT);
+            f.rect(w - 1 - t, t, 1, (120 - 2 * t) as u16, TEXT);
+        }
+    }
     // Place, big, top left (a race only).
     if race.mode == Mode::Race {
         let place = race.place(0);
@@ -344,28 +565,40 @@ fn hud(app: &App, f: &mut Frame) {
     let full = 44i32;
     let w = i32::from(sh.shield.max(0)) * full / i32::from(SHIELD_MAX);
     let low = sh.limp || sh.shield < 300;
-    f.rect(3, 111, (full + 2) as u16, 6, INK);
-    if w > 0 {
-        f.rect(4, 112, w as u16, 4, if low { SHIELD_LOW } else { SHIELD });
-    }
+    slant(f, 3, 111, full as i16 + 2, 6, INK);
+    slant(
+        f,
+        4,
+        112,
+        w as i16,
+        4,
+        if low { SHIELD_LOW } else { SHIELD },
+    );
     if sh.limp && app.frames & 8 != 0 {
         inked(f, 3, 103, "LIMP", SHIELD_LOW, 1);
     } else {
         inked(f, 3, 103, "SHIELD", TEXT_DIM, 1);
     }
-    // Speed, bottom right (km/h).
-    let (vs, _) = sh.v_track();
+    // Speed, bottom right (km/h); with SPEED FX its gauge below it.
+    let gauge = fx != SpeedFx::Off;
+    if gauge {
+        speed_bar(f, r, push.unwrap_or(BOOST_UI));
+    }
     let kmh = (i64::from(vs.max(0)) * 60 * 36 / (i64::from(FM) * 10)) as u32;
     let mut s = Line::new();
     s.num(kmh, 1);
-    let c = if sh.boost > 0 || sh.sling > 0 {
-        BOOST_UI
-    } else {
-        TEXT
+    let c = match push {
+        Some(c) if fx != SpeedFx::Off => c,
+        _ if hot => BOOST_UI,
+        _ => TEXT,
     };
-    inked_right(f, W as i16 - 22, 105, s.as_str(), c, 2);
-    inked_right(f, W as i16 - 3, 110, "KMH", TEXT_DIM, 1);
-    carve_marks(f, sh, race.tick, app.opts.view == ViewKind::Nose);
+    let y = if gauge { 99 } else { 105 };
+    inked_right(f, W as i16 - 22, y, s.as_str(), c, 2);
+    inked_right(f, W as i16 - 3, y + 5, "KMH", TEXT_DIM, 1);
+    carve_marks(f, sh, race.tick, app.opts.view == ViewKind::Nose, fx);
+    if app.opts.map {
+        map(f, race);
+    }
 
     // The count, the notes.
     if let Some(n) = count_shown(race) {
@@ -420,6 +653,72 @@ fn hud(app: &App, f: &mut Frame) {
     }
 }
 
+/// The map's top left corner: left, under the place.
+const MAP_X: i16 = 4;
+const MAP_Y: i16 = 26;
+/// Segments a stroke of the map's line spans.
+const MAP_STEP: usize = 2;
+
+/// A line from (`x0`, `y0`) to (`x1`, `y1`), both ends drawn.
+fn line(f: &mut Frame, (x0, y0): (i16, i16), (x1, y1): (i16, i16), c: u8) {
+    let (dx, dy) = ((x1 - x0).abs(), -(y1 - y0).abs());
+    let (sx, sy) = (if x0 < x1 { 1 } else { -1 }, if y0 < y1 { 1 } else { -1 });
+    let (mut x, mut y, mut e) = (x0, y0, dx + dy);
+    loop {
+        f.pixel(x, y, c);
+        if x == x1 && y == y1 {
+            return;
+        }
+        let e2 = 2 * e;
+        if e2 >= dy {
+            e += dy;
+            x += sx;
+        }
+        if e2 <= dx {
+            e += dx;
+            y += sy;
+        }
+    }
+}
+
+/// The map, left under the place: the track's plan seen from above (a
+/// light line on a dark shadow), the start line, the rivals as dots in
+/// their colours and the player's ship on top, white.
+fn map(f: &mut Frame, race: &Race) {
+    let tr = race.tr();
+    let m = &tr.map;
+    let n = tr.n();
+    let pt = |k: usize| {
+        let (x, y) = m.at(tr.seg(k % n).p);
+        (MAP_X + x, MAP_Y + y)
+    };
+    for (d, c) in [(1, INK), (0, TEXT_DIM)] {
+        let mut k = 0;
+        while k < n {
+            let (a, b) = (pt(k), pt(k + MAP_STEP));
+            line(f, (a.0 + d, a.1 + d), (b.0 + d, b.1 + d), c);
+            k += MAP_STEP;
+        }
+    }
+    // The start: a small chequer.
+    let (x, y) = pt(0);
+    f.rect(x - 1, y - 1, 2, 2, TEXT);
+    f.rect(x, y - 1, 1, 1, INK);
+    f.rect(x - 1, y, 1, 1, INK);
+    let dot = |sh: &Ship| {
+        let (x, y) = m.at(tr.at(sh.s).p);
+        (MAP_X + x, MAP_Y + y)
+    };
+    for i in (1..usize::from(race.n)).rev() {
+        let (x, y) = dot(&race.ships[i]);
+        f.rect(x - 1, y - 1, 3, 3, INK);
+        f.pixel(x, y, body(i as u8));
+    }
+    let (x, y) = dot(&race.ships[0]);
+    f.rect(x - 2, y - 2, 5, 5, INK);
+    f.rect(x - 1, y - 1, 3, 3, TEXT);
+}
+
 fn pause(app: &App, sel: u8, f: &mut Frame) {
     panel(f, PAUSE_BOX);
     centre(f, 80, PAUSE_BOX.1 + 5, "PAUSED", TEXT, 1);
@@ -430,6 +729,8 @@ fn pause(app: &App, sel: u8, f: &mut Frame) {
         ("DETAIL", Some(o.detail.name())),
         ("RATE", Some(if o.fast { "60" } else { "30" })),
         ("VIEW", Some(o.view.name())),
+        ("SPEED FX", Some(o.fx.name())),
+        ("MAP", Some(if o.map { "ON" } else { "OFF" })),
         ("RESTART", None),
         ("TITLE", None),
         ("LEAVE", None),

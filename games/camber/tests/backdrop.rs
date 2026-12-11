@@ -9,7 +9,7 @@ mod common;
 
 use camber::app::{App, Backdrop, Keys, Page, Scene};
 use camber::race::{CatchUp, Class, Mode};
-use camber::scene::{Detail, ViewKind};
+use camber::scene::{Detail, SpeedFx, ViewKind};
 use camber::track::{FM, ROOF, TRACKS};
 use camber::tv::Shot;
 use common::Driver;
@@ -57,6 +57,15 @@ fn tap_row(k: u8) -> [Step; 2] {
     [Step::Tap(30, row_y(k)), Step::Hold(0)]
 }
 
+/// A tap on the OPTIONS page's row `k`, then a call with nothing.
+fn opt_row(k: u8) -> [Step; 2] {
+    let p = camber::app::Page::Options;
+    [
+        Step::Tap(30, p.top() + i16::from(k) * p.pitch() + p.pitch() / 2),
+        Step::Hold(0),
+    ]
+}
+
 /// From the main page's PLAY line: OPTIONS, BACKDROP one to the right,
 /// BACK, and up to PLAY again, by buttons.
 fn ship_by_keys() -> Vec<Step> {
@@ -99,6 +108,8 @@ fn settings_keep_their_values_across_options_and_back() {
         press(button::RIGHT), // CATCH-UP
         press(button::DOWN),
         press(button::RIGHT), // BACKDROP
+        press(button::DOWN),
+        press(button::LEFT), // SPEED FX
         press(button::B),
     ]
     .concat()
@@ -115,6 +126,7 @@ fn settings_keep_their_values_across_options_and_back() {
     assert_ne!(keys.view, ViewKind::Chase);
     assert_ne!(keys.catchup, CatchUp::Light);
     assert_eq!(keys.backdrop, Backdrop::Ship);
+    assert_eq!(keys.fx, SpeedFx::Light);
     // Into OPTIONS and out by its BACK line: nothing changes.
     for s in [press(button::A), press(button::UP), press(button::A)].concat() {
         play(&mut d, s);
@@ -135,12 +147,15 @@ fn settings_keep_their_values_across_options_and_back() {
         tap_row(2),
         tap_row(3),
         tap_row(4), // OPTIONS
-        tap_row(0),
-        tap_row(1),
-        tap_row(2),
-        tap_row(3),
-        tap_row(4),
-        tap_row(5), // BACK
+        opt_row(0),
+        opt_row(1),
+        opt_row(2),
+        opt_row(3),
+        opt_row(4),
+        opt_row(5),
+        opt_row(5), // SPEED FX
+        opt_row(6), // MAP
+        opt_row(7), // BACK
     ]
     .concat()
     {
@@ -152,12 +167,13 @@ fn settings_keep_their_values_across_options_and_back() {
     assert_eq!(taps.mode, Mode::Trial);
     assert!(!taps.fast);
     assert_eq!(taps.backdrop, Backdrop::Ship);
-    for s in [tap_row(4), tap_row(5)].concat() {
+    assert_eq!(taps.fx, SpeedFx::Light);
+    for s in [tap_row(4), opt_row(7)].concat() {
         play(&mut t, s);
     }
     assert_eq!(t.app.opts, taps);
     // Back to RACE by a tap: the made-up race of the same track.
-    for s in [tap_row(4), tap_row(4), tap_row(5)].concat() {
+    for s in [tap_row(4), opt_row(4), opt_row(7)].concat() {
         play(&mut t, s);
     }
     assert_eq!(t.app.opts.backdrop, Backdrop::Race);
@@ -234,7 +250,7 @@ fn title_script() -> Vec<Step> {
     v.extend([Step::Hold(0); 150]);
     v.extend(tap_row(2)); // CLASS
     v.extend([Step::Hold(0); 150]);
-    v.extend([tap_row(4), tap_row(4), tap_row(5)].concat()); // RACE
+    v.extend([tap_row(4), opt_row(4), opt_row(5)].concat()); // RACE
     v.extend([Step::Hold(0); 400]);
     v.extend(press(button::DOWN));
     v.extend(press(button::RIGHT));

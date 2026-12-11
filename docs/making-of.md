@@ -108,8 +108,12 @@ with the gamepad, and touch alone can fly a race.
   without carving (measured on the PC).
 - Classes: STEADY 58 m/s, BRISK 72 m/s (default), WILD 86 m/s. CATCH-UP
   is LIGHT by default (at most 2.0 %) or OFF.
-- Roads were made 10 % wider at the author's wish (2026-11-21).
-- Defaults: DETAIL HIGH, RATE 60, VIEW CHASE.
+- Roads were made 10 % wider at the author's wish (2026-11-21), and 40 %
+  wider for the faster ships (2026-12-10).
+- Defaults: DETAIL HIGH, RATE 60, VIEW CHASE, SPEED FX FULL (a wider
+  lens, shake, speed lines and the rest as the ship goes faster; LIGHT
+  and OFF stay), MAP ON (the track's plan with every ship, approved on
+  the board 2026-12-11).
 - CAMBER is the only game built with overflow checks off (the author's
   decision, 2026-11-19). That saved 9,488 bytes of code and 5,776 of data
   (counted on the chip build, 2026-11-19). On the board, before the
@@ -118,14 +122,14 @@ with the gamepad, and touch alone can fly a race.
 
 **Limits.** With the 56 KB code slot only 3,520 bytes of it were left
 (2026-11-23); the title screen's live backdrop took most of the 10,392
-there were the day before. The 80 KB slot leaves 28,096 (2026-11-28). At HIGH a picture has 462 triangles on average and 662 at worst
+there were the day before. The 80 KB slot left 28,096 (2026-11-28), and 19,604 after the speed effects, the chain and the map (2026-12-11). At HIGH a picture has 462 triangles on average and 662 at worst
 (measured on the PC).
 
 | What | Value |
 |---|---|
-| Code | 53,824 bytes |
-| Data | 19,620 bytes |
-| Room left | 57,628 bytes |
+| Code | 62,316 bytes (2026-12-11) |
+| Data | 20,388 bytes |
+| Room left | 48,368 bytes |
 | On the board | at the 60 setting and HIGH detail: 59.7 pictures a second over 8 s of thrust, 58.9 over 20 s of driving, which is the panel's own limit (2026-11-23); at 30: 10.92 ms a step standing, 10.30 ms over 8 s of thrust (2026-11-22) |
 | Detail levels | LOW (16 segments), MID (24), HIGH (32, default) |
 

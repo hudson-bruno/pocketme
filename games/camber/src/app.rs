@@ -10,7 +10,7 @@ use crate::art;
 use crate::hud;
 use crate::poly::Stats;
 use crate::race::{COUNT, Carve, CatchUp, Class, Ctl, Ev, Mode, Phase, Race};
-use crate::scene::{self, Cam, Detail, ViewKind};
+use crate::scene::{self, Cam, Detail, SpeedFx, ViewKind};
 use crate::track::TRACKS;
 use crate::tv::{self, Tv};
 
@@ -24,6 +24,9 @@ pub const DEAD_ZONE: i32 = 6_000;
 pub const TOUCH_STRIP: i16 = 100;
 /// Ticks after the player's finish before the results show.
 pub const RESULTS_AFTER: u32 = 150;
+/// Ticks of SPEED FX's edge flash when a boost or a sling starts (or a
+/// sling's chain grows).
+pub const FLASH_TICKS: u8 = 22;
 
 // ---- Layout shared by drawing and touch ------------------------------------
 
@@ -33,20 +36,24 @@ pub const LINE: i16 = 9;
 pub const COL_W: i16 = 72;
 pub const ROWS_Y: i16 = 30;
 pub const ROW: i16 = 13;
+/// The OPTIONS page's rows: closer and higher, so its eight fit.
+pub const OPT_ROWS_Y: i16 = 27;
+pub const OPT_ROW: i16 = 11;
 /// Rows on the title's two pages.
 pub const MAIN_LINES: u8 = 6;
-pub const OPT_LINES: u8 = 6;
-pub const PAUSE_BOX: (i16, i16, u16, u16) = (24, 18, 112, 84);
-pub const PAUSE_Y: i16 = 32;
-pub const PAUSE_LINES: u8 = 7;
+pub const OPT_LINES: u8 = 8;
+pub const PAUSE_BOX: (i16, i16, u16, u16) = (24, 12, 112, 96);
+pub const PAUSE_Y: i16 = 26;
+pub const PAUSE_LINES: u8 = 9;
 pub const END_BOX: (i16, i16, u16, u16) = (10, 8, 140, 104);
 pub const END_Y: i16 = 92;
 pub const END_LINES: u8 = 2;
 
-/// The title's row a touch at (`x`, `y`) is on (only inside the column).
-pub fn row_at(x: i16, y: i16, lines: u8) -> Option<u8> {
-    let k = (y - ROWS_Y).div_euclid(ROW);
-    (x < COL_W && (0..i16::from(lines)).contains(&k)).then_some(k as u8)
+/// The title's row on `page` a touch at (`x`, `y`) is on (only inside
+/// the column).
+pub fn row_at(x: i16, y: i16, page: Page) -> Option<u8> {
+    let k = (y - page.top()).div_euclid(page.pitch());
+    (x < COL_W && (0..i16::from(page.lines())).contains(&k)).then_some(k as u8)
 }
 
 /// The menu line a touch at `y` is on.
@@ -94,6 +101,11 @@ pub struct Opts {
     /// What moves behind the title's menu (RACE unless the player picks
     /// SHIP).
     pub backdrop: Backdrop,
+    /// How strongly the speed shows ([`SpeedFx`]; FULL unless the
+    /// player picks less).
+    pub fx: SpeedFx,
+    /// The track's map in the race (ON unless the player picks OFF).
+    pub map: bool,
 }
 
 /// Something for the log.
@@ -113,7 +125,7 @@ pub enum Log {
 pub enum Page {
     /// PLAY, TRACK, CLASS, MODE, OPTIONS, LEAVE.
     Main,
-    /// DETAIL, RATE, VIEW, CATCH-UP, BACKDROP, BACK.
+    /// DETAIL, RATE, VIEW, CATCH-UP, BACKDROP, SPEED FX, MAP, BACK.
     Options,
 }
 
@@ -122,6 +134,22 @@ impl Page {
         match self {
             Page::Main => MAIN_LINES,
             Page::Options => OPT_LINES,
+        }
+    }
+
+    /// The top of the page's first row.
+    pub fn top(self) -> i16 {
+        match self {
+            Page::Main => ROWS_Y,
+            Page::Options => OPT_ROWS_Y,
+        }
+    }
+
+    /// The height of one of the page's rows.
+    pub fn pitch(self) -> i16 {
+        match self {
+            Page::Main => ROW,
+            Page::Options => OPT_ROW,
         }
     }
 }
@@ -175,6 +203,11 @@ pub struct App {
     acc: u32,
     pub note: Note,
     pub note_t: u32,
+    /// SPEED FX's edge flash: ticks left and its colour; the player's
+    /// sling ticks last tick (a sling starts when they go up).
+    pub flash: u8,
+    pub flash_c: u8,
+    last_sling: u16,
     /// The best lap of this session on each track and class (ticks).
     pub best: [[u32; 3]; 3],
     logs: [Option<Log>; 4],
@@ -197,6 +230,8 @@ impl App {
                 view: ViewKind::Chase,
                 catchup: CatchUp::Light,
                 backdrop: Backdrop::Race,
+                fx: SpeedFx::Full,
+                map: true,
             },
             scene: Scene::Title,
             page: Page::Main,
@@ -209,6 +244,9 @@ impl App {
             acc: 0,
             note: Note::None,
             note_t: 0,
+            flash: 0,
+            flash_c: 0,
+            last_sling: 0,
             best: [[0; 3]; 3],
             logs: [None; 4],
             stats: Stats {
@@ -294,7 +332,7 @@ impl App {
             self.sel = 4;
             return true;
         }
-        if let Some(line) = k.tap().and_then(|(x, y)| row_at(x, y, lines)) {
+        if let Some(line) = k.tap().and_then(|(x, y)| row_at(x, y, self.page)) {
             self.sel = line;
             act = true;
             step = 1;
@@ -326,7 +364,9 @@ impl App {
             (Page::Options, 2) => o.view = cycle(&ViewKind::ALL, o.view, step),
             (Page::Options, 3) => o.catchup = cycle(&CatchUp::ALL, o.catchup, step),
             (Page::Options, 4) => o.backdrop = cycle(&Backdrop::ALL, o.backdrop, step),
-            (Page::Options, 5) if act => {
+            (Page::Options, 5) => o.fx = cycle(&SpeedFx::ALL, o.fx, step),
+            (Page::Options, 6) => o.map = !o.map,
+            (Page::Options, 7) if act => {
                 self.page = Page::Main;
                 self.sel = 4;
             }
@@ -405,6 +445,8 @@ impl App {
         self.note = Note::None;
         self.end_sel = 0;
         self.acc = 0;
+        self.flash = 0;
+        self.last_sling = 0;
         self.log(Log::Start);
     }
 
@@ -455,9 +497,12 @@ impl App {
     pub fn tick(&mut self, ctl: Ctl) {
         self.ticks += 1;
         self.race.step(Some(ctl));
-        let view = self.opts.view;
-        self.cam.follow(self.race.tr(), &self.race.ships[0], view);
         self.note_t = self.note_t.saturating_add(1);
+        self.flash = self.flash.saturating_sub(1);
+        let fx = self.opts.fx;
+        // What the camera feels: a hard wall hit (its event below), a
+        // scrape (a wall or a ship touched this tick).
+        let mut knock = u8::from(self.race.ships[0].hit == 8);
         while let Some(e) = self.race.take_ev() {
             match e {
                 Ev::Lap { ship: 0, lap, time } => {
@@ -481,13 +526,30 @@ impl App {
                     self.log(Log::Finish { place, time });
                 }
                 Ev::Fell { ship: 0 } => self.log(Log::Fell),
-                Ev::Boost { ship: 0 } if matches!(self.note, Note::None) || self.note_t > 60 => {
-                    self.note = Note::Boost;
-                    self.note_t = 0;
+                Ev::Wall { ship: 0 } => knock = 2,
+                Ev::Boost { ship: 0 } => {
+                    if fx != SpeedFx::Off {
+                        self.flash = FLASH_TICKS;
+                        self.flash_c = art::BOOST_UI;
+                    }
+                    if matches!(self.note, Note::None) || self.note_t > 60 {
+                        self.note = Note::Boost;
+                        self.note_t = 0;
+                    }
                 }
                 _ => {}
             }
         }
+        let sh = &self.race.ships[0];
+        if sh.sling > self.last_sling && fx != SpeedFx::Off {
+            self.flash = FLASH_TICKS;
+            self.flash_c = art::CHAIN[usize::from(sh.chain.clamp(1, 6))];
+        }
+        self.last_sling = sh.sling;
+        let (tr, top, tick) = (self.race.tr(), self.race.class.top(), self.race.tick);
+        self.cam
+            .feel(sh, top, fx, knock, tick, self.opts.view == ViewKind::Nose);
+        self.cam.follow(tr, sh, self.opts.view);
     }
 
     fn set_best(&mut self, t: u32) {
@@ -561,9 +623,11 @@ impl App {
                 let v = self.opts.view;
                 self.cam.follow(self.race.tr(), &self.race.ships[0], v);
             }
-            4 if act => self.start(),
-            5 if act => self.back_to_title(),
-            6 if act => {
+            4 => self.opts.fx = cycle(&SpeedFx::ALL, self.opts.fx, step),
+            5 => self.opts.map = !self.opts.map,
+            6 if act => self.start(),
+            7 if act => self.back_to_title(),
+            8 if act => {
                 self.log(Log::Leave);
                 return false;
             }
@@ -613,6 +677,7 @@ impl App {
             &self.cam,
             view,
             self.opts.detail,
+            self.opts.fx,
             time,
             &mut st,
         );

@@ -15,8 +15,8 @@ use camber::app::{Keys, TOUCH_STRIP, control};
 use camber::fixed::turn;
 use camber::race::{
     CARVE_AIR_TICKS, CARVE_END_SPEED, CARVE_SETTLE, CARVE_SETTLE_MIN, CARVE_START_SPEED,
-    CARVE_WALL_SPEED, COUNT, Carve, Class, Ctl, HEAT_1, HEAT_2, HEAT_3, HOVER, Mode, Phase, REWARD,
-    Race, SHIP_HW, Ship, heat_step, mps,
+    CARVE_WALL_SPEED, CHAIN_MAX, CHAIN_TICKS, CHAIN_TOP, COUNT, Carve, Class, Ctl, HEAT_1, HEAT_2,
+    HEAT_3, HOVER, Mode, Phase, REWARD, Race, SHIP_HW, Ship, heat_step, mps,
 };
 use camber::track::{FM, SEG_BITS, TRACKS, Track};
 use game_kit::{Touch, button};
@@ -59,6 +59,8 @@ fn place(r: &mut Race, seg: usize, x: i32, v: i32) {
     sh.lose_carve();
     sh.sling = 0;
     sh.sling_step = 0;
+    sh.chain = 0;
+    sh.sling_full = 0;
     sh.boost = 0;
     sh.ctl = Ctl::default();
 }
@@ -767,7 +769,7 @@ fn the_reward_grows_by_the_step_and_is_stronger_than_last_round() {
     assert_eq!(rw.pull, 30);
     // Stronger at every step than the reward of 2026-11-21 (110 / 115 /
     // 121 % for 30 / 45 / 65 ticks): a higher top and a longer push.
-    let last_round = ([1_130, 1_180, 1_240], [30u8, 45, 65]);
+    let last_round = ([1_130, 1_180, 1_240], [30u16, 45, 65]);
     for k in 0..3 {
         assert!(
             rw.top[k] > last_round.0[k] && rw.ticks[k] > last_round.1[k],
@@ -830,5 +832,154 @@ fn the_air_brake_beats_the_sling_at_every_step() {
             r.step(Some(ctl(0, true, Carve::Off)));
         }
         assert!(r.ships[0].vf > v, "step {step}: pushes after B");
+    }
+}
+
+/// A let-go during a running sling adds its step's ticks to what is left
+/// (up to CHAIN_TICKS) and its step to the chain's level (up to
+/// CHAIN_MAX); the chain ends with the sling.
+#[test]
+fn a_let_go_during_a_sling_adds_its_time_and_raises_the_chain() {
+    let mut r = race(0);
+    let st = straight(r.tr());
+    place(&mut r, st, 0, 60);
+    let let_go = |r: &mut Race, heat: i32| {
+        r.step(Some(ctl(0, true, Carve::Right)));
+        assert_eq!(r.ships[0].carve, 1);
+        r.ships[0].heat = heat;
+        let left = r.ships[0].sling;
+        r.step(Some(ctl(0, true, Carve::Off)));
+        left
+    };
+    let left = let_go(&mut r, HEAT_3);
+    assert_eq!(left, 0);
+    let sh = r.ships[0];
+    assert_eq!((sh.chain, sh.sling_step), (3, 3));
+    assert_eq!(sh.sling, REWARD.ticks[2] - 1);
+    assert_eq!(sh.sling_full, REWARD.ticks[2]);
+    for _ in 0..20 {
+        r.step(Some(ctl(0, true, Carve::Off)));
+    }
+    // A step-2 let-go on top: level 5, its 135 ticks added.
+    let left = let_go(&mut r, HEAT_2);
+    let sh = r.ships[0];
+    assert_eq!((sh.chain, sh.sling_step), (5, 2));
+    assert_eq!(sh.sling, (left + REWARD.ticks[1]).min(CHAIN_TICKS) - 1);
+    assert_eq!(sh.sling_full, sh.sling + 1);
+    // Another: the level stops at CHAIN_MAX, the time at CHAIN_TICKS.
+    let_go(&mut r, HEAT_3);
+    let_go(&mut r, HEAT_3);
+    let sh = r.ships[0];
+    assert_eq!(sh.chain, CHAIN_MAX);
+    assert!(sh.sling <= CHAIN_TICKS && sh.sling >= CHAIN_TICKS - 4);
+    // A step-1 let-go with no sling running is level 1.
+    while r.ships[0].sling > 0 {
+        r.step(Some(ctl(0, true, Carve::Off)));
+    }
+    assert_eq!((r.ships[0].chain, r.ships[0].sling_full), (0, 0));
+    place(&mut r, st, 0, 60);
+    let_go(&mut r, HEAT_1);
+    assert_eq!((r.ships[0].chain, r.ships[0].sling_step), (1, 1));
+}
+
+/// Each chain level pushes to a higher top speed.
+#[test]
+fn a_longer_chain_goes_faster() {
+    assert!(CHAIN_TOP[..3] == REWARD.top);
+    assert!(CHAIN_TOP.windows(2).all(|w| w[0] < w[1]), "{CHAIN_TOP:?}");
+    let mut tops = Vec::new();
+    for level in 3..=CHAIN_MAX {
+        let mut r = race(0);
+        let st = straight(r.tr());
+        place(&mut r, st, 0, 72);
+        let sh = &mut r.ships[0];
+        sh.sling = CHAIN_TICKS;
+        sh.sling_full = CHAIN_TICKS;
+        sh.sling_step = 3;
+        sh.chain = level;
+        let mut top = 0;
+        // Before the straight's end (a fresh race each: no worn shield).
+        for _ in 0..70 {
+            r.step(Some(ctl(0, true, Carve::Off)));
+            top = top.max(r.ships[0].vf);
+        }
+        assert!(!r.ships[0].limp);
+        eprintln!("chain {level}: top {} m/s x100", top * 6000 / FM);
+        tops.push(top);
+    }
+    assert!(tops.windows(2).all(|w| w[0] < w[1]), "{tops:?}");
+}
+
+/// A hard wall hit costs a running sling one level of its chain, and the
+/// last level ends it.
+#[test]
+fn a_hard_wall_hit_costs_the_sling_one_level() {
+    for (level, step, after) in [(4u8, 3u8, 3u8), (2, 2, 1), (1, 1, 0)] {
+        let mut r = race(0);
+        let st = straight(r.tr());
+        let half = r.tr().at(((st as i32) + 1) << SEG_BITS).half * 256;
+        place(&mut r, st, half - SHIP_HW - FM / 20, 60);
+        let sh = &mut r.ships[0];
+        sh.psi = 200 * 65_536 / 3600;
+        sh.sling = 200;
+        sh.sling_full = 200;
+        sh.sling_step = step;
+        sh.chain = level;
+        let shield = sh.shield;
+        for _ in 0..30 {
+            r.step(Some(ctl(0, true, Carve::Off)));
+            if r.ships[0].shield < shield {
+                break;
+            }
+        }
+        let sh = r.ships[0];
+        assert!(sh.shield < shield, "level {level}: never hit the wall");
+        assert_eq!(sh.chain, after, "level {level}");
+        assert_eq!(sh.sling > 0, after > 0, "level {level}");
+        assert!(
+            sh.sling_step <= sh.chain,
+            "level {level} step {}",
+            sh.sling_step
+        );
+    }
+}
+
+/// Carving with the stick held against the carve's way, away from the
+/// walls, never loses heat: only a wall takes it back (rule of
+/// 2026-12-10; before, the path's swing back out of the carve's side was
+/// taken off, and the second case lost heat at its tick 91).
+#[test]
+fn heat_is_lost_only_at_a_wall() {
+    // (track, segment, metres across, m/s, carve, stick against).
+    let cases = [
+        (0u8, 28usize, 3, 45, Carve::Left, 256),
+        (1, 20, -3, 75, Carve::Right, -128),
+    ];
+    for (track, seg, x, v, way, stick) in cases {
+        let mut r = race(track);
+        place(&mut r, seg, x * FM, v);
+        let shield = r.ships[0].shield;
+        let mut last = 0;
+        let mut ticks = 0;
+        for t in 0..120 {
+            let steer = if t < 10 { 0 } else { stick };
+            r.step(Some(ctl(steer, true, way)));
+            let sh = &r.ships[0];
+            if sh.carve == 0 || sh.shield < shield {
+                break;
+            }
+            assert!(
+                sh.heat >= last,
+                "track {track} tick {t}: heat {} after {last}",
+                sh.heat
+            );
+            last = sh.heat;
+            ticks = t;
+        }
+        eprintln!("track {track}: {ticks} ticks, heat {last}");
+        assert!(
+            ticks > 30,
+            "track {track}: the carve ran only {ticks} ticks"
+        );
     }
 }

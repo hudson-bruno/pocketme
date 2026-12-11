@@ -35,6 +35,18 @@ const BUMP_X: i32 = FM * 24 / 10;
 const GRAV: i32 = 15 * FM / 3600;
 /// The tunnel roof: a ship never rises above this.
 pub const ROOF_H: i32 = FM * 44 / 10;
+/// The half width `half` (world units) as the pilots see it: the road as
+/// it was at WIDEN 110, when their rules were tuned. A wider road leaves
+/// its extra width as room on both sides, and the rivals drive and carve
+/// as before (their racing line, [`crate::track`]'s `line_room`, too).
+pub const fn pilot_half(half: i32) -> i32 {
+    half * 110 / crate::track::WIDEN
+}
+
+/// How far past a wall's line a ship is still held by it (fine units):
+/// further out it came from beyond the road, over an open edge, and the
+/// wall does not pull it back in.
+pub const WALL_REACH: i32 = FM * 3 / 2;
 /// The fastest turn of the nose: 100 degrees a second (angle units a tick).
 pub const TURN_MAX: i32 = 100 * 65_536 / 360 / 60;
 /// The nose never points further than this from the road's direction.
@@ -44,7 +56,7 @@ const PSI_MAX: i32 = 70 * 65_536 / 360;
 /// that ship: 30 ticks, so the gap shuts in about half a second.
 const FOLLOW_CLOSE: i32 = 30;
 /// Ticks of a boost pad's push.
-const BOOST_TICKS: u8 = 75;
+pub const BOOST_TICKS: u8 = 75;
 /// The shield's top.
 pub const SHIELD_MAX: i16 = 1000;
 /// Below this the ship limps (and until it is back above [`LIMP_END`]).
@@ -130,7 +142,7 @@ pub struct Reward {
     /// The sling's top speed, 1024ths of the ship's own top speed.
     pub top: [i32; 3],
     /// Ticks of push.
-    pub ticks: [u8; 3],
+    pub ticks: [u16; 3],
     /// How quickly the sling reaches its top: 1/`pull` of the difference
     /// a tick (it pushes even without thrust, but never while an air
     /// brake is on; its ticks run on meanwhile).
@@ -151,6 +163,25 @@ pub const REWARD: Reward = Reward {
     ticks: [90, 135, 195],
     pull: 30,
 };
+
+/// The chain (asked by the owner on 2026-12-10): a let-go that pays while
+/// a sling still runs adds to it instead of replacing it. Its ticks are
+/// added (at most [`CHAIN_TICKS`], 8 s) and its step is added to the
+/// chain's level (at most [`CHAIN_MAX`]); a let-go with no sling running
+/// starts at its own step, as before. A hard wall hit costs one level (at
+/// level 1 it ends the sling); a fall ends it.
+pub const CHAIN_MAX: u8 = 6;
+/// Each level's top, 1024ths of the ship's own top: levels 1..3 are the
+/// reward's steps, 4..6 go on to 186 %.
+pub const CHAIN_TOP: [i32; CHAIN_MAX as usize] = [
+    REWARD.top[0],
+    REWARD.top[1],
+    REWARD.top[2],
+    1_620,
+    1_740,
+    1_860,
+];
+pub const CHAIN_TICKS: u16 = 480;
 
 /// The heat's step (0: not yet the first).
 pub fn heat_step(heat: i32) -> u8 {
@@ -481,9 +512,14 @@ pub struct Ship {
     pub carve: i8,
     /// The carve's heat (angle units of real turn, at most [`HEAT_3`]).
     pub heat: i32,
-    /// Ticks of sling left, and its step (for the picture).
-    pub sling: u8,
+    /// Ticks of sling left, and the step of its last let-go.
+    pub sling: u16,
     pub sling_step: u8,
+    /// The sling's chain level (1..=[`CHAIN_MAX`], 0: no sling; never
+    /// below `sling_step`), and its ticks at the last let-go (for the
+    /// picture: how much is left).
+    pub chain: u8,
+    pub sling_full: u16,
     /// Ticks off the ground while carving.
     pub air: u8,
     /// Ticks the carve has been held (at most 255).
@@ -534,6 +570,8 @@ impl Ship {
             heat: 0,
             sling: 0,
             sling_step: 0,
+            chain: 0,
+            sling_full: 0,
             air: 0,
             held: 0,
             settle: 0,
@@ -902,7 +940,14 @@ impl Race {
             } else if ctl.carve == Carve::Off {
                 let step = heat_step(sh.heat);
                 if step > 0 {
-                    sh.sling = rw.ticks[usize::from(step - 1)];
+                    let add = rw.ticks[usize::from(step - 1)];
+                    sh.chain = if sh.sling > 0 {
+                        (sh.chain.max(sh.sling_step) + step).min(CHAIN_MAX)
+                    } else {
+                        step
+                    };
+                    sh.sling = (sh.sling + add).min(CHAIN_TICKS);
+                    sh.sling_full = sh.sling;
                     sh.sling_step = step;
                 }
                 let dir = i32::from(sh.carve);
@@ -976,12 +1021,14 @@ impl Race {
             let slinging = sh.sling > 0 && !ctl.brake_l && !ctl.brake_r;
             if sh.sling > 0 {
                 if slinging {
-                    let k = usize::from(sh.sling_step.clamp(1, 3) - 1);
-                    vtop = vtop.max(own_top * rw.top[k] / 1024);
+                    let k = usize::from(sh.chain.max(sh.sling_step).clamp(1, CHAIN_MAX) - 1);
+                    vtop = vtop.max(own_top * CHAIN_TOP[k] / 1024);
                 }
                 sh.sling -= 1;
                 if sh.sling == 0 {
                     sh.sling_step = 0;
+                    sh.chain = 0;
+                    sh.sling_full = 0;
                 }
             }
             if (ctl.thrust || slinging) && grounded {
@@ -1105,7 +1152,11 @@ impl Race {
                 } else {
                     seg.kind & WALL_R != 0
                 };
-                if has && sh.x * side > lim && sh.fall == 0 {
+                // A wall holds a ship from the road's side only: one already
+                // further out than WALL_REACH past it (it left over an open
+                // edge) stays out over the drop and falls.
+                let near = sh.x * side <= lim + WALL_REACH;
+                if has && sh.x * side > lim && near && sh.fall == 0 {
                     let (vs2, vx2) = sh.v_track();
                     sh.x = lim * side;
                     let into = (vx2 * side).max(0);
@@ -1123,8 +1174,21 @@ impl Race {
                 }
             }
             if wall_into > CARVE_WALL_SPEED {
-                // A hard hit ends a carve; its heat is lost.
+                // A hard hit ends a carve; its heat is lost. It also costs
+                // a running sling one level of its chain (the last ends it).
                 sh.lose_carve();
+                if sh.sling > 0 {
+                    let l = sh.chain.max(sh.sling_step);
+                    if l <= 1 {
+                        sh.sling = 0;
+                        sh.sling_step = 0;
+                        sh.chain = 0;
+                        sh.sling_full = 0;
+                    } else {
+                        sh.chain = l - 1;
+                        sh.sling_step = sh.sling_step.min(l - 1);
+                    }
+                }
             }
             if sh.carve != 0 {
                 // Heat: how far the path really turned in the world this
@@ -1136,6 +1200,11 @@ impl Race {
                 let turned = dth * d + sh.lean_in(d) - lean0;
                 let v = mag(sh.vf, sh.vl).min(i64::from(CARVE_FULL_SPEED));
                 let gain = i64::from(turned) * v / i64::from(CARVE_FULL_SPEED);
+                // Heat never goes down while the carve lasts, except when
+                // a wall pushes the path back (a brush; a hard hit ended
+                // the carve above): leaning against the carve through the
+                // next bend costs nothing (the owner's rule, 2026-12-10).
+                let gain = if wall_into > 0 { gain } else { gain.max(0) };
                 sh.heat = (i64::from(sh.heat) + gain).clamp(0, i64::from(HEAT_3)) as i32;
             }
             if wall_hit > 0 {
@@ -1303,8 +1372,9 @@ impl Race {
             let k = tr.index(sh.s);
             turn(tr.seg(k).yaw, tr.seg(k + n).yaw)
         };
-        // Room to the wall on side `side` (-1 left, 1 right).
-        let half = tr.at(sh.s).half * 256;
+        // Room to the wall on side `side` (-1 left, 1 right), counted as
+        // on the road the pilots were made for ([`pilot_half`]).
+        let half = pilot_half(tr.at(sh.s).half * 256);
         let room = |side: i32| half - sh.x * side;
         let side = |dir: i32| if dir < 0 { Carve::Left } else { Carve::Right };
         let dir = i32::from(sh.carve);
@@ -1360,7 +1430,8 @@ impl Race {
         let at = tr.at(st);
         // The narrowest of here, halfway and the look point: a road that
         // narrows ahead must not hold the aim past its wall.
-        let half = at.half.min(tr.half(sh.s)).min(tr.half(sh.s + look / 2)) * 256;
+        let real = at.half.min(tr.half(sh.s)).min(tr.half(sh.s + look / 2)) * 256;
+        let half = pilot_half(real);
         // Carving, the aim keeps clear of the room the carve needs, so the
         // carve is not let go (into a wall) by the room rule.
         let edge = if sh.carve != 0 {
@@ -1387,7 +1458,7 @@ impl Race {
         // The recharge lane close ahead.
         let ahead = tr.seg(at.seg);
         if sh.shield < 400 && ahead.kind & CHARGE != 0 {
-            tx = -half + FM * 2;
+            tx = -real + FM * 2;
         }
         // Room to pass: steer round a ship close ahead. And no ramming:
         // a ship ahead in this one's own track (it would touch it as it
@@ -1530,7 +1601,7 @@ impl Race {
         let v = vs.max(mps(10));
         let look = FM * 20 + v * 40;
         let st = sh.s + look;
-        let room = (tr.at(st).half * 256 - FM * 2).max(0);
+        let room = (pilot_half(tr.at(st).half * 256) - FM * 2).max(0);
         let tx = tr.line(st).clamp(-room, room);
         let psi_want = (i64::from(tx - sh.x) * 10_430 / i64::from(look)) as i32;
         let psi_want = psi_want.clamp(-4_000, 4_000);
@@ -1640,5 +1711,7 @@ fn respawn(sh: &mut Ship, tr: &Track) {
     sh.lose_carve();
     sh.sling = 0;
     sh.sling_step = 0;
+    sh.chain = 0;
+    sh.sling_full = 0;
     sh.pitch = tr.at(s).pitch;
 }

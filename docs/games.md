@@ -543,8 +543,8 @@ and, once the game has media scenes, `TITLES` in
 
 ## The fourteen programs and their sizes
 
-Bytes, measured on the PC by `games/build-chip.sh` on 2026-11-28, for
-the 80 KB code slot
+Bytes, measured on the PC by `games/build-chip.sh` on 2026-11-28 (CAMBER
+on 2026-12-11), for the 80 KB code slot
 ([games/README.md](../games/README.md#building-for-the-chip-build-chipsh)).
 "Room left" is 131,072 (the two slots together) minus code and data. All
 but CAMBER have overflow checks on.
@@ -552,7 +552,7 @@ but CAMBER have overflow checks on.
 | Game | What it is | Code | Past the slot | Data | Room left |
 |---|---|---|---|---|---|
 | BENCH | speed test, not a game | 46,428 | 0 | 48,924 | 35,720 |
-| CAMBER | hover racing in 3D | 53,824 | 0 | 19,620 | 57,628 |
+| CAMBER | hover racing in 3D | 62,316 | 0 | 20,388 | 48,368 |
 | DRIVE3D | rally prototype | 61,596 | 0 | 37,068 | 32,408 |
 | HAIRPIN | pseudo-3D kart race | 37,604 | 0 | 12,588 | 80,880 |
 | KESTREL | 3D courier flight | 40,868 | 0 | 20,916 | 69,288 |

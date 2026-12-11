@@ -7,7 +7,7 @@
 //! or leaves the road.
 
 use camber::race::{
-    CATCH_FREE, CATCH_FULL, CATCH_MAX, CatchUp, Class, Ev, Mode, PACE, Phase, REWARD, Race,
+    CATCH_FREE, CATCH_FULL, CATCH_MAX, CHAIN_TOP, CatchUp, Class, Ev, Mode, PACE, Phase, Race,
     SHIP_HW, SHIPS, mps,
 };
 use camber::track::{FM, TRACKS};
@@ -41,10 +41,10 @@ fn run(r: &mut Race, extra: u32, mut each: impl FnMut(&mut Race, &[camber::race:
 }
 
 /// The fastest a ship of `pace` can go along its nose in `class` on the
-/// flat: the top of the reward's highest sling (a boost pad is less).
+/// flat: the top of the longest sling chain (a boost pad is less).
 fn ceiling(class: Class, pace: i32) -> i32 {
     let top = class.top() * pace / 1024;
-    top * REWARD.top[2] / 1024
+    top * CHAIN_TOP[CHAIN_TOP.len() - 1] / 1024
 }
 
 #[test]

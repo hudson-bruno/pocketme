@@ -7,8 +7,9 @@ mod common;
 
 use camber::fixed::turn;
 use camber::race::{
-    CARVE_BEND, CARVE_HOLD_BEND, CARVE_START_SPEED, Carve, Class, HEAT_3, HOVER, Mode, Phase,
-    REWARD, Race, SHIPS, SKILLS, Ship, TURN_MAX, carve_rate, carve_stick, heat_step, mps,
+    CARVE_BEND, CARVE_HOLD_BEND, CARVE_START_SPEED, CHAIN_TICKS, Carve, Class, HEAT_3, HOVER, Mode,
+    Phase, REWARD, Race, SHIPS, SKILLS, Ship, TURN_MAX, carve_rate, carve_stick, heat_step, mps,
+    pilot_half,
 };
 use camber::scene::{Detail, ViewKind};
 use camber::track::{FM, SEG_BITS, TRACKS};
@@ -329,10 +330,11 @@ fn every_ship_gets_the_reward_s_sling_ticks() {
                 for (i, (a, b)) in before.iter().zip(&r.ships).enumerate() {
                     if b.sling_step != 0 && b.sling > a.sling {
                         let k = usize::from(b.sling_step - 1);
-                        // Set at the let-go and counted down once that tick.
+                        // Added at the let-go (up to CHAIN_TICKS) and
+                        // counted down once that tick.
                         assert_eq!(
                             b.sling,
-                            rw.ticks[k] - 1,
+                            (a.sling + rw.ticks[k]).min(CHAIN_TICKS) - 1,
                             "seed {seed} ship {i} step {}",
                             b.sling_step
                         );
@@ -391,7 +393,7 @@ fn a_rival_presses_with_the_stick_in_the_middle_and_holds_by_the_rules() {
                             continue;
                         }
                         let k = tr.index(sh.s);
-                        let half = tr.at(sh.s).half * 256;
+                        let half = pilot_half(tr.at(sh.s).half * 256);
                         let room = |side: i32| half - sh.x * side;
                         let reasons = [
                             turn(tr.seg(k).yaw, tr.seg(k + 2).yaw) * dir <= CARVE_HOLD_BEND,

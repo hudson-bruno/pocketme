@@ -311,7 +311,7 @@ pub fn fly(
     };
     let mut lap_start = 0u32;
     let mut was_carve = 0i8;
-    let mut was_sling = 0u8;
+    let mut was_sling = 0u16;
     while race.tick < 60 * 600 {
         let running = race.phase != Phase::Count || race.tick + 1 >= camber::race::COUNT;
         let ctl = drive(&race, 0, k, &fast);

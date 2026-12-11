@@ -207,6 +207,9 @@ fn raw_of(sh: &Ship) -> [i64; 37] {
     ]
 }
 
+/// The path files keep the columns of RULES 2: a sling's chain level and
+/// its full length are not in them, so a running sling comes back as a
+/// one-step chain as long as what is left of it.
 fn ship_of(v: &[i64]) -> Result<Ship, String> {
     fn n<T: TryFrom<i64>>(v: i64, what: &str) -> Result<T, String> {
         T::try_from(v).map_err(|_| format!("{what} {v} out of range"))
@@ -248,6 +251,12 @@ fn ship_of(v: &[i64]) -> Result<Ship, String> {
         heat: n(v[29], "HEAT")?,
         sling: n(v[30], "SLING")?,
         sling_step: n(v[31], "SLING_STEP")?,
+        chain: if v[30] > 0 {
+            n(v[31], "SLING_STEP")?
+        } else {
+            0
+        },
+        sling_full: n(v[30], "SLING")?,
         air: n(v[32], "AIR")?,
         held: n(v[33], "HELD")?,
         settle: n(v[34], "SETTLE")?,
@@ -653,7 +662,7 @@ struct Sample {
     v: f64,
     ctl: Ctl,
     carve: i8,
-    sling: u8,
+    sling: u16,
     sling_step: u8,
     boost: u8,
     rate: i32,

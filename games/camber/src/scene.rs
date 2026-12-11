@@ -30,10 +30,19 @@ use crate::track::{
 };
 
 /// The lens: 1 m at 1 m is this many pixels (about 80 degrees across).
+/// The title always uses it; in a race SPEED FX widens it with the
+/// speed ([`Cam::feel`]), down to [`FOCAL_MIN`].
 pub const FOCAL: i32 = 96;
-/// The whole picture.
-pub const VIEW: View = View::new(Rect::new(0, 0, W as i32, H as i32), FOCAL);
-/// Its five planes, worked out while compiling.
+/// The widest lens (about 96 degrees across). game-3d's fast
+/// projection needs the lens below 128.
+pub const FOCAL_MIN: i32 = 44;
+/// The whole picture at the lens `focal`.
+pub const fn view(focal: i32) -> View {
+    View::new(Rect::new(0, 0, W as i32, H as i32), focal)
+}
+/// The resting lens's view and its five planes, worked out while
+/// compiling.
+pub const VIEW: View = view(FOCAL);
 const PLANES: Planes = VIEW.clip_planes_at(NEAR_PLANE);
 
 /// One metre in world units.
@@ -45,6 +54,38 @@ const STRIPE_W: i32 = M * 8 / 10;
 const CHARGE_W: i32 = M * 35 / 10;
 
 // ---- Settings ---------------------------------------------------------------
+
+/// How strongly the speed shows in a race: the lens widening, the
+/// camera's shake and pull, the engine's trail, the speed lines and bar,
+/// the edge flash and the kerbs. Only the picture: the race is the same
+/// race at every setting. OFF is the picture as it was before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpeedFx {
+    Off,
+    Light,
+    Full,
+}
+
+impl SpeedFx {
+    pub const ALL: [SpeedFx; 3] = [SpeedFx::Off, SpeedFx::Light, SpeedFx::Full];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            SpeedFx::Off => "OFF",
+            SpeedFx::Light => "LIGHT",
+            SpeedFx::Full => "FULL",
+        }
+    }
+
+    /// `v` at this setting: none, half, all.
+    pub fn of(self, v: i32) -> i32 {
+        match self {
+            SpeedFx::Off => 0,
+            SpeedFx::Light => v / 2,
+            SpeedFx::Full => v,
+        }
+    }
+}
 
 /// How much is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,6 +182,20 @@ pub struct Cam {
     pub roll: i32,
     /// False until the first follow (then it jumps into place).
     pub set: bool,
+    /// The lens in 1/16 pixel ([`FOCAL`] at rest, narrower numbers are
+    /// wider views).
+    pub zoom: i32,
+    /// How much further back than its place the camera is (fine units;
+    /// below zero: closer), from the ship's surge and braking.
+    pub pull: i32,
+    /// The ship's change of speed along the track, smoothed (fine units
+    /// a tick, a tick), and its speed last tick (`i32::MIN`: none yet).
+    pub acc: i32,
+    pub last_v: i32,
+    /// The shake: its size now (angle units) and this tick's turn of the
+    /// view (heading, pitch).
+    pub shake: i32,
+    pub jolt: (i32, i32),
 }
 
 impl Cam {
@@ -153,13 +208,83 @@ impl Cam {
             pitch: 0,
             roll: 0,
             set: false,
+            zoom: FOCAL * 16,
+            pull: 0,
+            acc: 0,
+            last_v: i32::MIN,
+            shake: 0,
+            jolt: (0, 0),
         }
+    }
+
+    /// The lens in whole pixels.
+    pub fn focal(&self) -> i32 {
+        ((self.zoom + 8) / 16).clamp(FOCAL_MIN, FOCAL)
+    }
+
+    /// One tick of the speed's feel for ship `sh` (before
+    /// [`Cam::follow`]): the lens widens with the speed past a quarter
+    /// of the class's top `top` (to 70 at the top, about 50 in a
+    /// third-step sling, 44 at most; quickly, and back slowly), the
+    /// camera falls back while the ship surges and closes in while it
+    /// brakes, and it shakes after a wall (`knock`: 2 a hard hit, 1 a
+    /// scrape). Past the top speed only the NOSE view (`nose`) trembles:
+    /// in the others the ship itself does ([`ship_rattle`]). All of it
+    /// at `fx`'s strength; nothing at OFF.
+    pub fn feel(&mut self, sh: &Ship, top: i32, fx: SpeedFx, knock: u8, tick: u32, nose: bool) {
+        let (vs, _) = sh.v_track();
+        // The speed in 1/1024 of the class's top.
+        let r = (i64::from(vs.max(0)) * 1024 / i64::from(top.max(1))).min(2048) as i32;
+        // From a quarter of the top the lens widens: 26 steps of focal
+        // length by the top (96 to 70), then 22 more for every half of
+        // the top past it (a level-3 sling about 50, a long chain down to
+        // 44).
+        let wide = if r <= 256 {
+            0
+        } else if r <= 1024 {
+            (r - 256) * 26 * 16 / 768
+        } else {
+            26 * 16 + (r - 1024) * 22 * 16 / 512
+        };
+        let want = FOCAL * 16 - fx.of(wide).min((FOCAL - FOCAL_MIN) * 16);
+        let d = want - self.zoom;
+        self.zoom += if d < 0 { d / 8 - 1 } else { (d + 19) / 20 };
+        self.zoom = self.zoom.clamp(FOCAL_MIN * 16, FOCAL * 16);
+        // The change of speed (a fall's put-back or the grid's first
+        // tick is not one).
+        let a = if self.last_v == i32::MIN || sh.fall > 0 {
+            0
+        } else {
+            (vs - self.last_v).clamp(-3_000, 3_000)
+        };
+        self.last_v = vs;
+        self.acc += (a - self.acc) / 6;
+        let want = fx.of((self.acc * 64).clamp(-FM * 6 / 10, FM * 14 / 10));
+        self.pull += (want - self.pull) / 10;
+        // The shake: a hard hit, a scrape, the buzz past the top.
+        let kick = match knock {
+            2 => 260,
+            1 => 110,
+            _ if nose && r > 1_040 => 40 + (r - 1_040) / 6,
+            _ => 0,
+        };
+        self.shake = fx.of(kick).max(self.shake * 13 / 16);
+        let h = hash(tick, 0x5EED);
+        let j = |b: u32| ((h >> b) & 255) as i32 - 128;
+        self.jolt = (self.shake * j(0) / 128, self.shake * j(8) / 160);
     }
 
     /// One tick of following ship `sh`.
     pub fn follow(&mut self, tr: &Track, sh: &Ship, kind: ViewKind) {
         let (back, up, down) = kind.place();
-        let s = sh.s - back;
+        // A wider lens draws the ship smaller: the camera comes half of
+        // that back in (it stays where it is from the nose).
+        let s = if kind == ViewKind::Chase || kind == ViewKind::Far {
+            let dolly = back * (FOCAL * 16 - self.zoom) / (FOCAL * 32);
+            sh.s - back - self.pull + dolly
+        } else {
+            sh.s - back
+        };
         let at = tr.at(s);
         let ahead = tr.at(sh.s + FM * 14);
         let lean = (sh.rate * 5).clamp(-2_400, 2_400);
@@ -183,6 +308,7 @@ impl Cam {
                 pitch: tpitch,
                 roll: troll,
                 set: true,
+                ..*self
             };
         } else {
             self.s = s;
@@ -208,8 +334,9 @@ impl Cam {
     pub fn camera(&self, tr: &Track) -> (Camera, u16) {
         let at = tr.at(self.s);
         let pos = world_at(tr, self.s, self.x, self.h);
-        let yaw = (i32::from(at.yaw) + self.yaw) as u16;
-        let rot = Mat3::rotation_fine(yaw, self.pitch as u16, self.roll as u16).transposed();
+        let yaw = (i32::from(at.yaw) + self.yaw + self.jolt.0) as u16;
+        let pitch = (self.pitch + self.jolt.1) as u16;
+        let rot = Mat3::rotation_fine(yaw, pitch, self.roll as u16).transposed();
         (Camera { pos, rot }, yaw)
     }
 }
@@ -225,13 +352,14 @@ impl Default for Cam {
 const BAYER: [[i32; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 
 /// Sky, sun, stars, far hills and the ground (or sea) to the horizon.
-pub fn backdrop(f: &mut Frame, cam: &Camera, yaw: u16, th: &Theme, st: &mut Stats) {
+/// The lens is `focal` pixels.
+pub fn backdrop(f: &mut Frame, cam: &Camera, yaw: u16, focal: i32, th: &Theme, st: &mut Stats) {
     // The world's up in camera space; a pixel's ray is (dx, -dy, focal).
     let wu = cam.rot.apply([0, ONE14, 0]);
     let (cx, cy) = (W as i32 / 2, H as i32 / 2);
     for y in 0..H as i32 {
         let dy = cy * 2 - 2 * y - 1;
-        let e0 = (wu[0] * (1 - 2 * cx) + wu[1] * dy + wu[2] * 2 * FOCAL) / 2;
+        let e0 = (wu[0] * (1 - 2 * cx) + wu[1] * dy + wu[2] * 2 * focal) / 2;
         let row = f.row_mut(y as usize);
         let b = &BAYER[(y & 3) as usize];
         let mut e = e0;
@@ -254,12 +382,12 @@ pub fn backdrop(f: &mut Frame, cam: &Camera, yaw: u16, th: &Theme, st: &mut Stat
             let hh = hash(k, 7);
             let a = (hh & 0xFFFF) as u16;
             let up = ((hh >> 16) % 12_000 + 600) as u16;
-            if let Some((x, y)) = sky_point(cam, a, up) {
+            if let Some((x, y)) = sky_point(cam, focal, a, up) {
                 f.pixel(x, y, art::STAR);
             }
         }
     }
-    if let Some((x, y)) = sky_point(cam, th.sun_yaw, th.sun_up) {
+    if let Some((x, y)) = sky_point(cam, focal, th.sun_yaw, th.sun_up) {
         let r = th.sun_r;
         disc(f, x, y, r + 2, art::SUN_RING);
         disc(f, x, y, r, art::SUN);
@@ -269,9 +397,13 @@ pub fn backdrop(f: &mut Frame, cam: &Camera, yaw: u16, th: &Theme, st: &mut Stat
         for x in 0..W as i32 {
             let dx2 = 2 * x + 1 - 2 * cx;
             // The horizon row in this column (where e = 0).
-            let yh2 = 2 * cy - (-(wu[0] * dx2) - wu[2] * 2 * FOCAL) / wu[1];
+            let yh2 = 2 * cy - (-(wu[0] * dx2) - wu[2] * 2 * focal) / wu[1];
             let yh = yh2.div_euclid(2);
-            let az = i32::from(yaw) + i32::from(COLUMN_AZ[x as usize]);
+            // The column's heading: its offset seen through the resting
+            // lens (the same table at every lens).
+            let k = (dx2.unsigned_abs() as i32 * FOCAL / focal).min(AZ_N as i32 - 1);
+            let az0 = i32::from(COLUMN_AZ[k as usize]);
+            let az = i32::from(yaw) + if dx2 < 0 { -az0 } else { az0 };
             for (layer, (seed, scale)) in [(0usize, (th.hill_seed, 10)), (1, (th.hill_seed + 5, 6))]
             {
                 let hgt = hill(seed, az + layer as i32 * 9_000) * th.hill_h * scale / (255 * 10);
@@ -292,18 +424,19 @@ pub fn backdrop(f: &mut Frame, cam: &Camera, yaw: u16, th: &Theme, st: &mut Stat
     }
 }
 
-/// The heading of each column's middle seen from the eye, in 1/65536 of
-/// a turn (atan of the column's offset over the focal length, made at
-/// build time), so the far hills turn with the stars and the road.
-static COLUMN_AZ: [i16; W] = column_az();
+/// The heading of a column `k` half pixels right of the middle through
+/// the resting lens, in 1/65536 of a turn (atan of the offset over the
+/// focal length, made at build time), so the far hills turn with the
+/// stars and the road. It reaches the edge of the widest lens.
+const AZ_N: usize = (W as i32 * FOCAL / FOCAL_MIN) as usize + 2;
+static COLUMN_AZ: [i16; AZ_N] = column_az();
 
-const fn column_az() -> [i16; W] {
-    let mut t = [0i16; W];
-    let mut x = 0;
-    while x < W {
-        let dx2 = 2 * x as i64 + 1 - W as i64;
-        t[x] = atan2(dx2, 2 * FOCAL as i64) as i16;
-        x += 1;
+const fn column_az() -> [i16; AZ_N] {
+    let mut t = [0i16; AZ_N];
+    let mut k = 0;
+    while k < AZ_N {
+        t[k] = atan2(k as i64, 2 * FOCAL as i64) as i16;
+        k += 1;
     }
     t
 }
@@ -324,15 +457,15 @@ fn hill(seed: u32, az: i32) -> i32 {
     (fine / 3 + broad * 2 / 3).clamp(0, 255) * broad / 255
 }
 
-fn sky_point(cam: &Camera, yaw: u16, up: u16) -> Option<(i16, i16)> {
+fn sky_point(cam: &Camera, focal: i32, yaw: u16, up: u16) -> Option<(i16, i16)> {
     let cu = cos(up);
     let d = [(sin(yaw) * cu) >> 14, sin(up), (cos(yaw) * cu) >> 14];
     let c = cam.rot.apply(d);
     if c[2] < 2_000 {
         return None;
     }
-    let x = W as i32 / 2 + c[0] * FOCAL / c[2];
-    let y = H as i32 / 2 - c[1] * FOCAL / c[2];
+    let x = W as i32 / 2 + c[0] * focal / c[2];
+    let y = H as i32 / 2 - c[1] * focal / c[2];
     ((-10..W as i32 + 10).contains(&x) && (-10..H as i32 + 10).contains(&y))
         .then_some((x as i16, y as i16))
 }
@@ -433,17 +566,23 @@ struct Ctx<'a> {
     /// The title's lone turning ship (the SHIP backdrop): its shadow
     /// turns with it.
     spin: bool,
+    /// The lens of this picture and its planes.
+    view: View,
+    planes: Planes,
+    /// The speed's feel, and the class's top speed (for the trails).
+    fx: SpeedFx,
+    top: i32,
 }
 
 impl Ctx<'_> {
     #[inline(never)]
     fn pt(&mut self, c: [i32; 3]) -> Pt {
-        Pt::new::<Camber>(c, &VIEW, &PLANES, &mut self.rn.stats)
+        Pt::new::<Camber>(c, &self.view, &self.planes, &mut self.rn.stats)
     }
 
     #[inline(never)]
     fn poly(&mut self, pts: &[&Pt], c: u8) {
-        draw_poly::<Camber, MAX_POLY>(self.f, &VIEW, &PLANES, pts, c, &mut self.rn.stats);
+        draw_poly::<Camber, MAX_POLY>(self.f, &self.view, &self.planes, pts, c, &mut self.rn.stats);
     }
 
     /// The road between road points `lo` and `hi` (`P_` bits) of two
@@ -549,12 +688,14 @@ impl Ctx<'_> {
 /// turn of the segment under its tail, so nearer road, walls and crests
 /// paint over it. From the nose the player's own ship is not drawn;
 /// from behind, a rival passing the camera is left out (see below).
+#[allow(clippy::too_many_arguments)]
 pub fn draw(
     f: &mut Frame,
     race: &Race,
     cam: &Cam,
     kind: ViewKind,
     detail: Detail,
+    fx: SpeedFx,
     time: u32,
     st: &mut Stats,
 ) {
@@ -562,6 +703,18 @@ pub fn draw(
     let th = &THEMES[usize::from(race.track) % THEMES.len()];
     let (camera, yaw) = cam.camera(tr);
     let wu = camera.rot.apply([0, ONE14, 0]);
+    // The title's cameras keep the resting lens.
+    let focal = if kind == ViewKind::Show {
+        FOCAL
+    } else {
+        cam.focal()
+    };
+    let (v, planes) = if focal == FOCAL {
+        (VIEW, PLANES)
+    } else {
+        let v = view(focal);
+        (v, v.clip_planes_at(NEAR_PLANE))
+    };
     let mut rn = Renderer::new();
     let mut cx = Ctx {
         f,
@@ -571,8 +724,12 @@ pub fn draw(
         wu,
         flora: th.flora,
         spin: kind == ViewKind::Show && race.n == 1,
+        view: v,
+        planes,
+        fx,
+        top: race.class.top(),
     };
-    backdrop(cx.f, &cx.cam, yaw, th, &mut cx.rn.stats);
+    backdrop(cx.f, &cx.cam, yaw, focal, th, &mut cx.rn.stats);
     let n = tr.n() as i32;
     let c0 = (cam.s.rem_euclid(tr.len()) >> SEG_BITS) - 1;
     let segs = detail.segs();
@@ -780,7 +937,10 @@ fn segment(
                 cx.strip(nb, fb, P_L, P_CI, lane);
                 cx.strip(nb, fb, P_CI, P_RR, road);
             } else if near {
-                let kerb = mat(STRIPE, haze, ((j >> 1) & 1) as u8);
+                // SPEED FX: the kerb's blocks twice as short, so they
+                // flick past twice as often.
+                let blocks = if cx.fx == SpeedFx::Off { j >> 1 } else { j };
+                let kerb = mat(STRIPE, haze, (blocks & 1) as u8);
                 cx.strip(nb, fb, P_L, P_LI, kerb);
                 cx.strip(nb, fb, P_LI, P_RI, road);
                 cx.strip(nb, fb, P_RI, P_RR, kerb);
@@ -1072,9 +1232,56 @@ pub fn ship_pose(tr: &Track, sh: &Ship, time: u32, i: usize) -> ([i32; 3], Mat3,
     (pos, rot, m)
 }
 
+/// SPEED FX: how hard the player's ship rattles (angle units, 0: still):
+/// carving, more by the heat step; in a boost pad's push; in a sling,
+/// more by its chain level; and past the top speed, more the faster
+/// (`r`, 1/1024 of the class's top). The largest of them.
+pub fn ship_rattle(sh: &Ship, r: i32) -> i32 {
+    let carve = if sh.carve != 0 {
+        [30, 80, 150, 240][usize::from(heat_step(sh.heat).min(3))]
+    } else {
+        0
+    };
+    let push = if sh.sling > 0 {
+        120 + 50 * i32::from(sh.chain)
+    } else if sh.boost > 0 {
+        170
+    } else {
+        0
+    };
+    let over = if r > 1_040 { (r - 1_040) / 4 } else { 0 };
+    carve.max(push).max(over).min(480)
+}
+
 #[inline(never)]
 fn ship(cx: &mut Ctx<'_>, sh: &Ship, time: u32, i: usize, plain: bool) {
     let (pos, rot, road) = ship_pose(cx.tr, sh, time, i);
+    // SPEED FX: the player's ship rattles (a carve, a push, past the top);
+    // the camera stays steady.
+    let (pos, rot) = if i == 0 && !plain && cx.fx != SpeedFx::Off {
+        let (vs, _) = sh.v_track();
+        let r = (i64::from(vs.max(0)) * 1024 / i64::from(cx.top.max(1))).min(2048) as i32;
+        let a = cx.fx.of(ship_rattle(sh, r));
+        if a > 0 {
+            let h = hash(time, 0x5A4E);
+            let j = |b: u32| ((h >> b) & 255) as i32 - 128;
+            let at = cx.tr.at(sh.s);
+            let lean = (sh.rate * 8).clamp(-2_800, 2_800);
+            let nose = (sh.vh / 3).clamp(-1_800, 1_800);
+            let rot = Mat3::rotation_fine(
+                (i32::from(at.yaw) + sh.psi + j(0) * a / 512) as u16,
+                (at.pitch + nose + j(8) * a / 384) as u16,
+                (at.bank + lean + j(16) * a / 128) as u16,
+            );
+            let d = a * M / 2_048;
+            let pos = add3(pos, rot.apply([j(24) * d / 128, (j(4) * d / 256).abs(), 0]));
+            (pos, rot)
+        } else {
+            (pos, rot)
+        }
+    } else {
+        (pos, rot)
+    };
     // The shadow on the road, while low.
     if sh.h < HOVER * 5 && sh.fall == 0 && !plain {
         let at = cx.tr.at(sh.s);
@@ -1100,21 +1307,52 @@ fn ship(cx: &mut Ctx<'_>, sh: &Ship, time: u32, i: usize, plain: bool) {
         cx.poly_c(&q, SHADOW);
     }
     // The engine's trail behind the hull (long and hot on a boost pad's
-    // push and on a sling).
+    // push and on a sling). SPEED FX: it grows with the speed, takes the
+    // sling's step colour, and sputters while limping.
     let hot = sh.boost > 0 || sh.sling > 0;
-    if sh.ctl.thrust || hot {
-        let len = if hot { M * 2 } else { M * 2 / 3 } + ((time & 3) as i32) * M / 8;
+    let sputter = sh.limp && cx.fx != SpeedFx::Off && hash(time, 0x11A) & 3 == 0;
+    let (vs, _) = sh.v_track();
+    let r = (i64::from(vs.max(0)) * 1024 / i64::from(cx.top.max(1))).min(2048) as i32;
+    let fire = (sh.ctl.thrust || hot) && !sputter;
+    if fire {
+        let flick = ((time & 3) as i32) * M / 8;
+        let len = if cx.fx == SpeedFx::Off {
+            if hot { M * 2 } else { M * 2 / 3 }
+        } else {
+            let len = if hot {
+                M * 2 + (r - 1024).max(0) * M * 3 / (4 * 512) + i32::from(sh.chain) * M / 4
+            } else {
+                M / 3 + r.min(1536) * M * 2 / (3 * 1024)
+            };
+            if sh.limp { len / 2 } else { len }
+        } + flick;
         let tc = cx
             .cam
             .to_cam(add3(pos, rot.apply([0, 0, -M * 17 / 10 - len])));
         let root = add3(pos, rot.apply([0, 0, -M * 16 / 10]));
         let rc = cx.cam.to_cam([root[0], root[1] + M / 3, root[2]]);
         let w = M / 3;
-        let c = if hot { ENGINE_HOT } else { ENGINE };
+        let c = if sh.sling > 0 && cx.fx != SpeedFx::Off {
+            art::chain_colour(sh.chain.max(1), time)
+        } else if hot {
+            ENGINE_HOT
+        } else {
+            ENGINE
+        };
         cx.poly_c(
             &[[rc[0] - w, rc[1], rc[2]], [rc[0] + w, rc[1], rc[2]], tc],
             c,
         );
+    }
+    // SPEED FX, the player's ship only: embers from the engine, and
+    // sparks flying off the skids while carving.
+    if i == 0 && !plain && cx.fx != SpeedFx::Off {
+        if fire {
+            embers(cx, sh, pos, rot, time, r);
+        }
+        if sh.carve != 0 {
+            skid_sparks(cx, sh, pos, rot, time);
+        }
     }
     // The sparks at every distance (a plain far ship too): a rival's
     // carve must show from afar.
@@ -1143,7 +1381,7 @@ fn ship(cx: &mut Ctx<'_>, sh: &Ship, time: u32, i: usize, plain: bool) {
         swap: (0, 0),
     };
     cx.rn
-        .draw_in(cx.f, &VIEW, &PLANES, &cx.cam, &look, &ship, M * 400);
+        .draw_in(cx.f, &cx.view, &cx.planes, &cx.cam, &look, &ship, M * 400);
 }
 
 /// The carve's sparks: thrown from under the back of the hull at both
@@ -1190,6 +1428,123 @@ fn sparks(cx: &mut Ctx<'_>, sh: &Ship, pos: [i32; 3], rot: Mat3, time: u32) {
             &[[rc[0] - w, rc[1], rc[2]], [rc[0] + w, rc[1] + w, rc[2]], tc],
             c,
         );
+    }
+}
+
+/// A small diamond at world point `p`, `w` world units across.
+#[inline(never)]
+fn speck(cx: &mut Ctx<'_>, p: [i32; 3], w: i32, c: u8) {
+    let q = cx.cam.to_cam(p);
+    if q[2] < M / 2 {
+        return;
+    }
+    // Never more than about 6 pixels across, however near.
+    let w = w.min(q[2] * 3 / FOCAL);
+    cx.poly_c(
+        &[
+            [q[0] - w, q[1], q[2]],
+            [q[0], q[1] - w, q[2]],
+            [q[0] + w, q[1], q[2]],
+            [q[0], q[1] + w, q[2]],
+        ],
+        c,
+    );
+}
+
+/// SPEED FX: embers streaming back from the engine, in the ship's own
+/// frame. More, longer and faster with the speed; a boost pad's push and a
+/// sling throw many more, a sling's in its chain's colours (a long chain
+/// mixes them all). Each ember lives EMBER_LIFE ticks; where and how it
+/// drifts comes from its slot and its birth tick, so the picture needs no
+/// state and repeats exactly.
+const EMBER_LIFE: u32 = 10;
+
+#[inline(never)]
+fn embers(cx: &mut Ctx<'_>, sh: &Ship, pos: [i32; 3], rot: Mat3, time: u32, r: i32) {
+    let lv = u32::from(sh.chain);
+    let n = if sh.sling > 0 {
+        10 + 5 * lv
+    } else if sh.boost > 0 {
+        16
+    } else {
+        (2 + r.max(0) / 192) as u32
+    };
+    let n = cx.fx.of(n as i32) as u32;
+    let back = M / 5
+        + r.max(0) * M / (3 * 1024)
+        + if sh.sling > 0 || sh.boost > 0 {
+            M / 4
+        } else {
+            0
+        };
+    for k in 0..n {
+        let t = time.wrapping_add(k * 7);
+        let age = (t % EMBER_LIFE) as i32;
+        let h = hash(t / EMBER_LIFE, k ^ 0xE3B);
+        let j = |b: u32, a: i32| (((h >> b) & 255) as i32 - 128) * a / 128;
+        let spread = M / 6 + age * M / 14;
+        let p = add3(
+            pos,
+            rot.apply([
+                j(0, spread),
+                M / 4 + j(8, spread / 2),
+                -M * 17 / 10 - age * back - j(16, M / 3).abs(),
+            ]),
+        );
+        let c = if sh.sling > 0 {
+            // The newest levels' colours, the oldest embers dimmer.
+            let l = if lv >= 4 && h & 64 != 0 {
+                (lv - 1 - (h >> 24) % 2) as u8
+            } else {
+                lv as u8
+            };
+            if age > 7 {
+                art::TEXT_DIM
+            } else {
+                art::chain_colour(l.max(1), time + k)
+            }
+        } else if sh.boost > 0 {
+            if h & 1 == 0 {
+                art::BOOST_UI
+            } else {
+                ENGINE_HOT
+            }
+        } else if age < 3 {
+            ENGINE_HOT
+        } else {
+            ENGINE
+        };
+        let w = (M / 4 - age * M / 48).max(M / 12);
+        speck(cx, p, w, c);
+    }
+}
+
+/// SPEED FX: sparks thrown off the skids while carving: from the back of
+/// the hull outwards (the tail's side most), up, then falling; more and
+/// faster by the heat's step, in its colour.
+#[inline(never)]
+fn skid_sparks(cx: &mut Ctx<'_>, sh: &Ship, pos: [i32; 3], rot: Mat3, time: u32) {
+    let step = heat_step(sh.heat);
+    let n = cx.fx.of(6 + 6 * i32::from(step)) as u32;
+    let dir = i32::from(sh.carve);
+    for k in 0..n {
+        let t = time.wrapping_add(k * 5);
+        let age = (t % 12) as i32;
+        let h = hash(t / 12, k ^ 0x5C1D);
+        // Mostly the outer side (away from the turn).
+        let side = if h & 3 == 0 { dir } else { -dir };
+        let out = M / 10 + ((h >> 4) & 63) as i32 * M / 256 + i32::from(step) * M / 16;
+        let up = M / 6 + ((h >> 10) & 31) as i32 * M / 128;
+        let x = side * (M * 4 / 10 + age * out / 2);
+        let y = -M / 8 + age * up / 3 - age * age * M / 90;
+        let z = -M * 11 / 10 - age * (M / 6 + i32::from(step) * M / 20);
+        let p = add3(pos, rot.apply([x, y, z]));
+        let c = if age < 4 {
+            art::TEXT
+        } else {
+            art::SPARK[usize::from(step)]
+        };
+        speck(cx, p, (M / 5 - age * M / 80).max(M / 16), c);
     }
 }
 

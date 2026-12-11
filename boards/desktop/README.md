@@ -64,7 +64,7 @@ SKIMMER, STARDUST, TUNDRA.
   racing `A` changes the detail, `S` the view and `Backspace` the
   pictures a second, and `Return` is its own pause menu. Its title menu
   has PLAY, TRACK, CLASS, MODE, OPTIONS (DETAIL, RATE, VIEW, CATCH-UP,
-  BACKDROP) and LEAVE, over a live 3D backdrop. All its
+  BACKDROP, SPEED FX, MAP) and LEAVE, over a live 3D backdrop. All its
   keys are in `games/camber/README.md`.
 - **DRIVE3D** is a prototype, not a finished game: a rally car on
   gravel, grass and a ford along one short stretch with a hill, a crest

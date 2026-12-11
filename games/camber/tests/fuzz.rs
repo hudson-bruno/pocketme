@@ -25,9 +25,10 @@
 
 mod common;
 
-use camber::app::{Keys, Scene};
+use camber::app::{Keys, PAUSE_LINES, Scene};
 use camber::race::{
-    COUNT, Carve, Class, HEAT_3, LAPS, Mode, Phase, REWARD, Race, SHIELD_MAX, SHIPS, Ship,
+    CHAIN_MAX, CHAIN_TICKS, COUNT, Carve, Class, HEAT_3, LAPS, Mode, Phase, REWARD, Race,
+    SHIELD_MAX, SHIPS, Ship,
 };
 use camber::scene::{Detail, ViewKind};
 use camber::track::{FM, TRACKS};
@@ -189,7 +190,7 @@ fn run(track: u8, fast: bool, minutes: u64, seed: u64) -> Seen {
                 0 => button::UP,
                 1 => button::DOWN,
                 2 => button::LEFT,
-                3 if d.app.pause != Some(6) && rng.below(3) == 0 => button::A,
+                3 if d.app.pause != Some(PAUSE_LINES - 1) && rng.below(3) == 0 => button::A,
                 4 => button::START,
                 _ => 0,
             };
@@ -287,9 +288,27 @@ fn carve_in_range(sh: &Ship, i: usize, class: Class) {
     }
     assert!((0..=HEAT_3).contains(&sh.heat), "ship {i} heat {}", sh.heat);
     assert!(sh.sling_step <= 3);
-    if sh.sling_step > 0 {
-        let most = REWARD.ticks[usize::from(sh.sling_step - 1)];
-        assert!(sh.sling <= most, "ship {i} sling {} over {most}", sh.sling);
+    assert!(sh.sling <= CHAIN_TICKS, "ship {i} sling {}", sh.sling);
+    assert!(
+        sh.sling <= sh.sling_full,
+        "ship {i} sling {} of {}",
+        sh.sling,
+        sh.sling_full
+    );
+    assert_eq!(
+        sh.sling == 0,
+        sh.chain == 0,
+        "ship {i} sling {} chain {}",
+        sh.sling,
+        sh.chain
+    );
+    if sh.sling > 0 {
+        assert!(
+            (sh.sling_step..=CHAIN_MAX).contains(&sh.chain),
+            "ship {i} chain {} step {}",
+            sh.chain,
+            sh.sling_step
+        );
     }
     assert_eq!(
         sh.sling == 0,
@@ -460,23 +479,30 @@ fn piloted(track: u8, class: Class, mode: Mode, seed: u64) -> (Vec<Ship>, [u32; 
             c.brake_l = true;
             c.brake_r = rng.below(2) == 0;
         }
-        let was = r.ships[0].sling_step;
         let before = r.ships;
         r.step(Some(c));
         let sh = &r.ships[0];
-        if sh.sling_step != 0
-            && (was == 0 || sh.sling == REWARD.ticks[usize::from(sh.sling_step - 1)] - 1)
-        {
+        if sh.sling_step != 0 && sh.sling > before[0].sling {
             slings[usize::from(sh.sling_step - 1)] += 1;
         }
         for (i, sh) in r.ships.iter().enumerate() {
             carve_in_range(sh, i, r.class);
             assert!(sh.s >= 0 && sh.s < r.tr().len(), "ship {i} s {}", sh.s);
-            // A sling begins: the reward's ticks for its step (counted down
-            // once in the tick of the let-go); a rival's is counted.
-            if sh.sling_step != 0 && sh.sling > before[i].sling {
+            // A let-go: the reward's ticks for its step added to what was
+            // left, up to CHAIN_TICKS (counted down once in the tick of
+            // the let-go); a rival's is counted. A hard wall hit in the
+            // same tick takes a level (and maybe the step) back, so its
+            // step is not the let-go's: only the length is checked there.
+            let walled = sh.shield < before[i].shield;
+            if sh.sling_step != 0 && sh.sling > before[i].sling && walled {
+                assert!(sh.sling < CHAIN_TICKS, "ship {i}");
+            } else if sh.sling_step != 0 && sh.sling > before[i].sling {
                 let k = usize::from(sh.sling_step - 1);
-                assert_eq!(sh.sling, REWARD.ticks[k] - 1, "ship {i} step {k}");
+                assert_eq!(
+                    sh.sling,
+                    (before[i].sling + REWARD.ticks[k]).min(CHAIN_TICKS) - 1,
+                    "ship {i} step {k}"
+                );
                 if i > 0 {
                     rival_slings[k] += 1;
                 }
