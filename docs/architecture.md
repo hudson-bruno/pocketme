@@ -3,15 +3,16 @@
 PocketMe is a stack of small Rust crates. The console itself is one
 crate that knows nothing about the hardware; under it sit a byte-level
 contract for games and a set of small traits a board must fill in, and
-on top of it sit two boards: the firmware for the ESP32 prototype board
-and a simulator for the PC. This page shows how the parts fit together
+on top of it sit three boards: the firmware for the ESP32 prototype board,
+a simulator for the PC, and a web board that runs the same console in a
+web browser. This page shows how the parts fit together
 and links down to the README of each one.
 
 - [The layers](#the-layers)
 - [Every crate in one line](#every-crate-in-one-line)
 - [The heart: one struct and one step](#the-heart-one-struct-and-one-step)
 - [What a board must provide](#what-a-board-must-provide)
-- [The two boards](#the-two-boards)
+- [The boards](#the-boards)
 - [One frame on the firmware](#one-frame-on-the-firmware)
 - [One game source, two worlds](#one-game-source-two-worlds)
 - [The smaller parts](#the-smaller-parts)
@@ -33,6 +34,7 @@ system.
 flowchart TB
     cyd["boards/cyd: firmware"]
     desktop["boards/desktop: simulator"]
+    web["boards/web: in a browser"]
     boardctl["tools/boardctl"]
     games["games: one crate per game"]
     loader["game-loader"]
@@ -61,6 +63,9 @@ flowchart TB
     desktop --> ccore
     desktop --> settings
     desktop --> games
+    web --> ccore
+    web --> settings
+    web --> games
     boardctl --> debuglink
     boardctl --> testcard
     boardctl --> padhost
@@ -85,8 +90,9 @@ flowchart TB
     boardapi --> gameapi
 ```
 
-The root `Cargo.toml` is a Cargo workspace for the 28 crates the PC
-check covers (the simulator, 13 shared crates and the 14 games), with
+The root `Cargo.toml` is a Cargo workspace for the 29 crates the PC
+check covers (the simulator, the web board, 13 shared crates and the 14
+games), with
 one `Cargo.lock`. The firmware, the tools, the experiments and
 `debug-link`, `test-card` and `pad-view` stay out of it and stand alone
 with their own `Cargo.lock`: the firmware needs a different toolchain
@@ -228,18 +234,18 @@ screen never gets a full 320x240 picture (150 KB); it gets the changed
 rectangles and asks for pixels a short run at a time
 ([display](display.md)).
 
-## The two boards
+## The boards
 
-Both boards implement board-api and hand the same `console-core` its
-parts. They differ in what they are for.
+All three boards implement board-api and hand the same `console-core`
+its parts. They differ in what they are for.
 
-| | Firmware ([boards/cyd](../boards/cyd/README.md)) | Simulator ([boards/desktop](../boards/desktop/README.md)) |
-|---|---|---|
-| Runs on | the ESP32 of the Cheap Yellow Display board, bare metal | the PC, as the program `pocketme-sim` |
-| Time | the chip's timer | simulated, in fixed ticks |
-| Games | loaded from a game file into fixed memory slots | linked into the program |
-| Pictures | sent to the panel in step with its refresh | kept in memory, saved as PNG or shown in a window |
-| What it judges | memory, speed, tearing, radio, real touch | the console's logic and pictures, the same on every run |
+| | Firmware ([boards/cyd](../boards/cyd/README.md)) | Simulator ([boards/desktop](../boards/desktop/README.md)) | Web ([boards/web](../boards/web/README.md)) |
+|---|---|---|---|
+| Runs on | the ESP32 of the Cheap Yellow Display board, bare metal | the PC, as the program `pocketme-sim` | a web browser, as WebAssembly |
+| Time | the chip's timer | simulated, in fixed ticks | the page's frame clock |
+| Games | loaded from a game file into fixed memory slots | linked into the program | linked into the program |
+| Pictures | sent to the panel in step with its refresh | kept in memory, saved as PNG or shown in a window | drawn on a canvas |
+| What it judges | memory, speed, tearing, radio, real touch | the console's logic and pictures, the same on every run | nothing about the chip: it is for trying the console |
 
 **The firmware.** One async task on the first core (the chip has two)
 runs the console in a loop, written in
@@ -296,6 +302,16 @@ passing
 ([list](../boards/desktop/README.md#strict-and-what-is-only-a-guess)).
 The build with no window (`--no-default-features`) uses nothing from
 outside Rust; the window needs the SDL3 library.
+
+**The web board.** The same console and games built to WebAssembly,
+with a small hand-written page around them and no JavaScript libraries.
+The page calls the program once per browser frame with the time; the
+console runs the steps that are due, so it keeps its own pace of 30 or
+60 pictures a second. The picture goes to a canvas scaled by a whole
+number, the sound to an AudioWorklet, the keyboard, the mouse and up to
+four gamepads (the Gamepad API, mapped as in the simulator) to the
+console's input, and the saved settings to the browser's
+`localStorage`.
 
 ## One frame on the firmware
 

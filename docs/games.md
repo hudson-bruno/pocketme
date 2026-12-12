@@ -4,7 +4,7 @@ A game for PocketMe is a small Rust library that draws into a picture the
 console hands it and reads the input the console hands it; it never
 touches the hardware. This page goes from an empty crate to a file on the
 SD card: the contract, drawing, memory, the game file, the chip build,
-testing, and the seven places a new game is registered.
+testing, and the nine places a new game is registered.
 
 - [What a game is](#what-a-game-is)
 - [The contract](#the-contract)
@@ -523,7 +523,7 @@ answers the size question, only the board the speed question.
 
 Create `games/mygame` as a library crate, copy `rust-toolchain.toml` and
 `.gitignore` from `games/padtest`, add `game-kit`, write the game and
-`INFO.TXT`. Then the seven places (the root `Cargo.lock` changes with
+`INFO.TXT`. Then the nine places (the root `Cargo.lock` changes with
 them: run one cargo command without `--locked`, such as `cargo run` in
 `boards/desktop`, and commit that file too):
 
@@ -532,6 +532,8 @@ them: run one cargo command without `--locked`, such as `cargo run` in
 | [`Cargo.toml`](../Cargo.toml) at the root | `"games/mygame"` in `workspace.members` |
 | [`boards/desktop/Cargo.toml`](../boards/desktop/Cargo.toml) | `mygame = { path = "../../games/mygame" }` |
 | [`boards/desktop/src/games.rs`](../boards/desktop/src/games.rs) | a `LinkedGame::new("MYGAME", mygame::game_entry)` line |
+| [`boards/web/Cargo.toml`](../boards/web/Cargo.toml) | `mygame = { path = "../../games/mygame" }` |
+| [`boards/web/src/games.rs`](../boards/web/src/games.rs) | the same `LinkedGame` line, in home order (its test checks the list against the sample card) |
 | `LINKED` in [`make_sample_card.py`](../boards/desktop/tools/make_sample_card.py) | `"mygame"`, then run the script |
 | `CRATES` and `BATCH_GAMES` in [`boards/desktop/check.sh`](../boards/desktop/check.sh) | `games/mygame` in both (a game in `CRATES` alone only gets the format check). `BATCH_GAMES` is for games whose dev-dependencies turn on `game-kit`'s `testing` (as in padtest; most also have `console-video`); a game without it needs a block of its own like BENCH's, and one with features of its own also an `--all-features` run like CAMBER's |
 | `TILES` in [`tests/games.rs`](../boards/desktop/tests/games.rs) | `"MYGAME"` in home order; the array's length and the `home().count()` in `fourteen_tiles_fit_the_home_screen_its_pictures_and_its_dots` one more |

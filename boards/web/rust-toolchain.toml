@@ -1,0 +1,6 @@
+# The same stable Rust as the other PC crates, with the browser's target
+# (wasm32-unknown-unknown) for build.sh.
+[toolchain]
+channel = "1.99.0"
+components = ["clippy", "rustfmt"]
+targets = ["wasm32-unknown-unknown"]

@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>POCKETME // Play in the browser</title>
+  <meta name="description" content="Try the PocketMe console and its games in your browser before you flash a board. The same Rust console code as the ESP32 firmware, built to WebAssembly.">
+  <meta name="theme-color" content="#f7d154">
+  <style>
+    /* The console's palette (crates/console-core/src/theme.rs). */
+    :root {
+      --ink: #0b0f1a;
+      --panel: #1b2438;
+      --paper: #f4f1e4;
+      --gold: #f7d154;
+      --mute: #7b93b8;
+      --ok: #5fb04f;
+      --warn: #e2714a;
+      --line: #2e3a59;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      background: var(--ink);
+      color: var(--paper);
+      font: 14px/1.45 var(--mono);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    header, footer, .bar, details { width: min(100%, 960px); padding: 0 12px; }
+    header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding-top: 10px; }
+    h1 { font-size: 18px; margin: 0; color: var(--gold); letter-spacing: 2px; }
+    header span { color: var(--mute); }
+    a { color: var(--gold); }
+    main {
+      flex: 1;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 260px;
+      position: relative;
+    }
+    #shell {
+      position: relative;
+      padding: 10px;
+      background: var(--panel);
+      border: 2px solid var(--line);
+    }
+    canvas {
+      display: block;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      background: #000;
+      touch-action: none;
+      outline: none;
+    }
+    .over {
+      position: absolute;
+      inset: 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      text-align: center;
+      background: rgba(11, 15, 26, 0.88);
+      padding: 16px;
+    }
+    .over[hidden] { display: none; }
+    .over b { color: var(--gold); font-size: 18px; letter-spacing: 2px; }
+    .over pre { white-space: pre-wrap; color: var(--warn); max-width: 100%; overflow: auto; margin: 0; }
+    button {
+      font: inherit;
+      color: var(--ink);
+      background: var(--gold);
+      border: 0;
+      padding: 6px 12px;
+      cursor: pointer;
+    }
+    button.quiet { background: var(--line); color: var(--paper); }
+    .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding-top: 8px; padding-bottom: 8px; }
+    #pads { color: var(--mute); margin-left: auto; }
+    details { color: var(--mute); padding-bottom: 8px; }
+    summary { cursor: pointer; color: var(--paper); }
+    table { border-collapse: collapse; margin: 6px 0; }
+    td { padding: 1px 12px 1px 0; vertical-align: top; }
+    kbd { color: var(--gold); }
+    footer { color: var(--mute); padding-bottom: 12px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>POCKETME</h1>
+    <span>the console in your browser: the same Rust code as the board, built to WebAssembly</span>
+  </header>
+  <main>
+    <div id="shell">
+      <canvas id="screen" width="320" height="240" tabindex="0" aria-label="PocketMe screen"></canvas>
+      <div class="over" id="startover">
+        <b>POCKETME</b>
+        <div>Keyboard, mouse, touch or a gamepad.</div>
+        <button id="go">PRESS TO START</button>
+        <div>Sound starts with this press.</div>
+      </div>
+      <div class="over" id="stopover" hidden>
+        <b>THE CONSOLE STOPPED</b>
+        <pre id="stopmsg"></pre>
+        <button id="reload">RELOAD</button>
+      </div>
+      <div class="over" id="failover" hidden>
+        <b>COULD NOT START</b>
+        <pre id="failmsg"></pre>
+      </div>
+    </div>
+  </main>
+  <div class="bar">
+    <button class="quiet" id="boot" title="The board's BOOT button (key B)">BOOT</button>
+    <button class="quiet" id="mute">SOUND ON</button>
+    <button class="quiet" id="full">FULL SCREEN</button>
+    <span id="pads">no gamepad (press a button on it)</span>
+  </div>
+  <details>
+    <summary>Keys</summary>
+    <table id="keys"></table>
+    <p>Gamepads: up to four, players 1 to 4 in the order the browser finds them.
+      The layout is the standard one (Xbox, PlayStation, Switch Pro).
+      Mouse or touch on the screen is the console's touch screen.</p>
+  </details>
+  <footer>
+    Not an emulator of the chip: speed and memory are the PC's.
+    Settings are kept in this browser.
+    <a href="../">Install on a board</a> ·
+    <a href="https://github.com/hudson-bruno/pocketme">Source (MIT)</a>
+  </footer>
+  <script type="module">
+    import { start } from './pocketme.js';
+
+    const params = new URLSearchParams(location.search);
+    const canvas = document.getElementById('screen');
+    const shell = document.getElementById('shell');
+    const $ = (id) => document.getElementById(id);
+
+    // Whole-number scale that fits the window: crisp pixels.
+    function fit() {
+      const room = shell.parentElement.getBoundingClientRect();
+      const s = Math.max(1, Math.floor(Math.min((room.width - 24) / 320, (room.height - 24) / 240)));
+      const full = document.fullscreenElement === shell;
+      const f = full ? Math.min(screen.width / 320, screen.height / 240) : s;
+      canvas.style.width = `${Math.floor(320 * f)}px`;
+      canvas.style.height = `${Math.floor(240 * f)}px`;
+    }
+    addEventListener('resize', fit);
+    document.addEventListener('fullscreenchange', fit);
+    fit();
+
+    function stop(message) {
+      $('stopmsg').textContent = message;
+      $('stopover').hidden = false;
+    }
+
+    let pm;
+    try {
+      pm = await start(canvas, {
+        onStop: stop,
+        onLog: (line) => console.debug('[pocketme]', line),
+      });
+    } catch (e) {
+      $('startover').hidden = true;
+      $('failmsg').textContent = String(e);
+      $('failover').hidden = false;
+      throw e;
+    }
+    pm.attach(window);
+
+    const keys = $('keys');
+    for (const [code, label] of pm.keyList()) {
+      const name = code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Arrow/, '').replace(/^Numpad/, 'Num ');
+      const row = keys.insertRow();
+      row.insertCell().innerHTML = `<kbd>${name}</kbd>`;
+      row.insertCell().textContent = label;
+    }
+
+    let running = false;
+    function loop(t) {
+      if (!running) return;
+      pm.frame(t);
+      if (pm.stopped !== null) return;
+      requestAnimationFrame(loop);
+    }
+    async function go() {
+      if (running) return;
+      $('startover').hidden = true;
+      running = true;
+      requestAnimationFrame(loop);
+      canvas.focus();
+      try {
+        await pm.startSound();
+      } catch (e) {
+        console.warn('pocketme: no sound', e);
+      }
+    }
+    $('go').addEventListener('click', go);
+    addEventListener('keydown', () => { if (!running) go(); }, { capture: true });
+    if (params.get('autostart') === '1') go();
+
+    $('reload').addEventListener('click', () => location.reload());
+    const boot = $('boot');
+    boot.addEventListener('pointerdown', () => pm.boot(true));
+    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) {
+      boot.addEventListener(ev, () => pm.boot(false));
+    }
+    $('mute').addEventListener('click', () => {
+      pm.muted = !pm.muted;
+      $('mute').textContent = pm.muted ? 'SOUND OFF' : 'SOUND ON';
+    });
+    $('full').addEventListener('click', () => {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else shell.requestFullscreen?.();
+    });
+
+    function showPads() {
+      const list = [...(navigator.getGamepads?.() || [])].filter((g) => g && g.connected);
+      $('pads').textContent = list.length === 0
+        ? 'no gamepad (press a button on it)'
+        : list.slice(0, 4).map((g, i) => `P${i + 1}: ${g.id.replace(/\s*\(.*$/, '').slice(0, 24)}`).join(' · ');
+    }
+    addEventListener('gamepadconnected', (e) => { showPads(); if (!running && e.gamepad) go(); });
+    addEventListener('gamepaddisconnected', showPads);
+    showPads();
+  </script>
+</body>
+</html>

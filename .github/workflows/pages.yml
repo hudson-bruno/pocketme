@@ -55,6 +55,15 @@ jobs:
             cp "docs/media/$media_file" "_site/media/$media_file"
           done < tools/release/web/media.txt
 
+      - name: Build the console for the browser (play/)
+        # boards/web as WebAssembly with the pinned Rust, from the same
+        # commit as the installer page. The fetch fills cargo's cache for
+        # the whole workspace lockfile; build.sh itself builds --offline.
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal --target wasm32-unknown-unknown
+          cargo +1.99.0 fetch --locked
+          boards/web/build.sh "$PWD/_site/play"
+
       - name: Verify web installer manifest and files
         run: |
           python3 - <<'EOF'
@@ -80,6 +89,9 @@ jobs:
           for fname in media:
               if not os.path.isfile(os.path.join(site, "media", fname)):
                   sys.exit(f"missing media file: media/{fname}")
+          for fname in ("index.html", "pocketme.js", "audio-worklet.js", "pocketme.wasm"):
+              if not os.path.isfile(os.path.join(site, "play", fname)):
+                  sys.exit(f"missing play file: play/{fname}")
           print(f"Verified _site for PocketMe v{man.get('version', '?')} ({len(parts)} parts, {len(media)} media)")
           EOF
 
