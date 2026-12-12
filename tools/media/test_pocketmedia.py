@@ -3,10 +3,12 @@
 There is no picture library on this PC, so these tests carry their own,
 separately written readers (a GIF decoder with LZW, sub-rectangles,
 transparency, disposal and colour tables; a PNG reader with CRC and zlib
-checks) and their own PNG writer for test inputs. Every file the tool
+checks; an APNG reader that checks chunk order and sequence numbers and
+puts every frame on the canvas with palette and tRNS, blend SOURCE/OVER and
+dispose) and their own PNG writer for test inputs. Every file the tool
 writes is decoded again here and compared pixel by pixel.
 
-Run from this folder:  python3 -I -m unittest -v
+Run from this folder:  python3 -I -B -m unittest -v
 The real simulator pictures are looked for in ../../.local/media-work/probe
 (or the folder in POCKETMEDIA_SAMPLES); those tests are skipped without it.
 """
@@ -167,7 +169,7 @@ def check_and_read_png(test, data):
     test.assertTrue(d.eof)
     test.assertEqual(len(d.unused_data), 4)
     test.assertEqual(struct.unpack(">I", d.unused_data)[0], adler32(raw))
-    bpp = {2: 3, 3: 1}[ct]
+    bpp = {2: 3, 3: 1, 6: 4}[ct]
     stride = w * bpp
     test.assertEqual(len(raw), h * (stride + 1))
     prev = [0] * stride
@@ -184,13 +186,26 @@ def check_and_read_png(test, data):
         prev = row
     if ct == 2:
         pixels = [rgb(*flat[i:i + 3]) for i in range(0, len(flat), 3)]
+    elif ct == 6:
+        test.assertEqual(set(flat[3::4]), {255}, "a still is fully opaque")
+        pixels = [rgb(*flat[i:i + 3]) for i in range(0, len(flat), 4)]
     else:
         plte = dict(chunks)[b"PLTE"]
         test.assertEqual(len(plte) % 3, 0)
         pal = [rgb(*plte[i:i + 3]) for i in range(0, len(plte), 3)]
         test.assertLessEqual(len(pal), 256)
+        trns = dict(chunks).get(b"tRNS", b"")
+        test.assertFalse(any(i < len(trns) and trns[i] != 255 for i in set(flat)),
+                         "a still is fully opaque")
         pixels = [pal[i] for i in flat]
     return w, h, ct, pixels
+
+
+def check_and_read_png_plain(test, data):
+    """The default image of an APNG, read as a plain PNG viewer would: the
+    animation chunks are skipped; returns the pixels."""
+    w, h, _ct, pixels = check_and_read_png(test, data)
+    return pixels
 
 
 # ---------------------------------------------------------------------------
@@ -354,6 +369,145 @@ def read_gif(data):
         gce = None
     return {"width": w, "height": h, "packed": packed, "gct": gct, "loop": loop,
             "frames": frames, "clears": stats.get("clears", 0)}
+
+
+# ---------------------------------------------------------------------------
+# Independent APNG reader
+
+
+def unfilter_rows(test, raw, w, h, bpp):
+    stride = w * bpp
+    test.assertEqual(len(raw), h * (stride + 1), "frame data size")
+    prev = [0] * stride
+    flat = []
+    for y in range(h):
+        f = raw[y * (stride + 1)]
+        test.assertIn(f, range(5), "filter type")
+        row = list(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride):
+            a = row[i - bpp] if i >= bpp else 0
+            b = prev[i]
+            c = prev[i - bpp] if i >= bpp else 0
+            row[i] = (row[i] + [0, a, b, (a + b) // 2, paeth(a, b, c)][f]) % 256
+        flat += row
+        prev = row
+    return flat
+
+
+def inflate_checked(test, z):
+    """zlib stream with the header and Adler-32 checked by hand."""
+    test.assertEqual(z[0] & 0x0F, 8)
+    test.assertEqual(((z[0] << 8) | z[1]) % 31, 0)
+    test.assertFalse(z[1] & 0x20, "no preset dictionary")
+    d = zlib.decompressobj(-15)
+    raw = d.decompress(z[2:])
+    test.assertTrue(d.eof)
+    test.assertEqual(len(d.unused_data), 4)
+    test.assertEqual(struct.unpack(">I", d.unused_data)[0], adler32(raw))
+    return raw
+
+
+def read_apng(test, data):
+    """Strict reading of an APNG: signature, every CRC, chunk order, sequence
+    numbers, acTL count; then every frame put on the canvas the way the APNG
+    specification says (blend SOURCE/OVER, dispose NONE/BACKGROUND/PREVIOUS).
+    Returns a dict with the size, plays, default image (IDAT) flag and a list
+    of frames: {"fctl": fields, "pixels": the full canvas as 0xRRGGBB}."""
+    test.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+    p = 8
+    chunks = []
+    while p < len(data):
+        (n,) = struct.unpack(">I", data[p:p + 4])
+        t = data[p + 4:p + 8]
+        body = data[p + 8:p + 8 + n]
+        (c,) = struct.unpack(">I", data[p + 8 + n:p + 12 + n])
+        test.assertEqual(crc32(t + body), c, f"CRC of {t!r}")
+        chunks.append((t, body))
+        p += 12 + n
+    test.assertEqual(p, len(data), "bytes after IEND")
+    names = [t for t, _ in chunks]
+    test.assertEqual(names[0], b"IHDR")
+    test.assertEqual(names[-1], b"IEND")
+    test.assertEqual(names.count(b"acTL"), 1)
+    first_data = names.index(b"IDAT")
+    test.assertLess(names.index(b"acTL"), first_data, "acTL before IDAT")
+    W, H, depth, ct, comp, filt, inter = struct.unpack(">IIBBBBB", chunks[0][1])
+    test.assertEqual((depth, comp, filt, inter), (8, 0, 0, 0))
+    test.assertIn(ct, (3, 6))
+    bpp = 1 if ct == 3 else 4
+    body = dict(chunks)
+    n_frames, plays = struct.unpack(">II", body[b"acTL"])
+    pal = trns = None
+    if ct == 3:
+        plte = body[b"PLTE"]
+        test.assertEqual(len(plte) % 3, 0)
+        pal = [rgb(*plte[i:i + 3]) for i in range(0, len(plte), 3)]
+        test.assertLessEqual(len(pal), 256)
+        trns = body.get(b"tRNS", b"")
+        test.assertLessEqual(len(trns), len(pal), "tRNS longer than PLTE")
+        test.assertLess(names.index(b"PLTE"), first_data)
+    # Gather frames, checking the shared sequence numbers.
+    frames = []
+    seq = 0
+    default_is_frame = False
+    for t, b in chunks:
+        if t == b"fcTL":
+            test.assertEqual(len(b), 26)
+            f = struct.unpack(">IIIIIHHBB", b)
+            test.assertEqual(f[0], seq, "fcTL sequence number")
+            seq += 1
+            frames.append({"fctl": f, "z": b""})
+        elif t == b"IDAT":
+            if len(frames) == 1 and not frames[0]["z"]:
+                default_is_frame = True
+            if default_is_frame:
+                test.assertEqual(len(frames), 1, "IDAT after a second fcTL")
+                frames[0]["z"] += b
+        elif t == b"fdAT":
+            (s,) = struct.unpack(">I", b[:4])
+            test.assertEqual(s, seq, "fdAT sequence number")
+            seq += 1
+            test.assertTrue(frames, "fdAT before fcTL")
+            frames[-1]["z"] += b[4:]
+    test.assertEqual(n_frames, len(frames), "acTL frame count")
+    canvas = [(0, 0)] * (W * H)  # (0xRRGGBB, alpha): starts fully see-through black
+    out = []
+    for k, fr in enumerate(frames):
+        _s, w, h, x, y, num, den, dispose, blend = fr["fctl"]
+        test.assertGreater(w, 0)
+        test.assertGreater(h, 0)
+        test.assertLessEqual(x + w, W)
+        test.assertLessEqual(y + h, H)
+        test.assertIn(dispose, (0, 1, 2))
+        test.assertIn(blend, (0, 1))
+        if k == 0:
+            test.assertEqual((x, y, w, h), (0, 0, W, H), "first frame covers the canvas")
+        flat = unfilter_rows(test, inflate_checked(test, fr["z"]), w, h, bpp)
+        saved = list(canvas)
+        for r in range(h):
+            for c in range(w):
+                if ct == 3:
+                    i = flat[r * w + c]
+                    test.assertLess(i, len(pal), "index past PLTE")
+                    px = (pal[i], trns[i] if i < len(trns) else 255)
+                else:
+                    q = 4 * (r * w + c)
+                    px = (rgb(*flat[q:q + 3]), flat[q + 3])
+                test.assertIn(px[1], (0, 255), "only fully see-through or opaque")
+                at = (y + r) * W + x + c
+                if blend == 0 or px[1] == 255:
+                    canvas[at] = px
+                # blend OVER with alpha 0 leaves the canvas pixel alone
+        test.assertTrue(all(a == 255 for _, a in canvas), f"frame {k} leaves holes")
+        out.append({"fctl": fr["fctl"], "pixels": [v for v, _ in canvas]})
+        if dispose == 1:
+            for r in range(h):
+                for c in range(w):
+                    canvas[(y + r) * W + x + c] = (0, 0)
+        elif dispose == 2:
+            canvas = saved
+    return {"width": W, "height": H, "colour_type": ct, "plays": plays,
+            "default_is_frame": default_is_frame, "frames": out}
 
 
 def scale_ref(w, h, pixels, n):
@@ -789,6 +943,282 @@ class GifTests(unittest.TestCase):
         self.assertLess(len(res.data), sum(os.path.getsize(f) for f in files) // 10)
 
 
+def apng_chunk(t, body):
+    return struct.pack(">I", len(body)) + t + body + struct.pack(">I", crc32(t + body))
+
+
+def fctl(seq, w, h, x, y, num, den, dispose, blend):
+    return apng_chunk(b"fcTL", struct.pack(">IIIIIHHBB", seq, w, h, x, y, num, den, dispose, blend))
+
+
+class ApngTests(unittest.TestCase):
+    def setUp(self):
+        self.rnd = random.Random(7)
+
+    def encode(self, images, delays, **kw):
+        notes = []
+        res = pm.encode_apng(images, delays, warn=notes.append, **kw)
+        return res, read_apng(self, res.data), notes
+
+    def assert_clip(self, images, delays, scale=1, hold_last=0, **kw):
+        res, apng, notes = self.encode(images, delays, scale=scale, hold_last=hold_last, **kw)
+        ref = merged_reference(images, delays)
+        w, h = images[0].width, images[0].height
+        self.assertEqual((apng["width"], apng["height"]), (w * scale, h * scale))
+        self.assertEqual(len(apng["frames"]), len(ref))
+        self.assertEqual(res.frames_written, len(ref))
+        self.assertEqual(res.frames_in, len(images))
+        self.assertTrue(apng["default_is_frame"], "the IDAT image is the first frame")
+        for k, (fr, (px, d)) in enumerate(zip(apng["frames"], ref)):
+            want = px if scale == 1 else scale_ref(w, h, px, scale)
+            self.assertEqual(fr["pixels"], want, f"frame {k}")
+            _s, _w, _h, _x, _y, num, den, dispose, _blend = fr["fctl"]
+            self.assertEqual(den, 1000)
+            self.assertEqual(dispose, 0)
+            if k < len(ref) - 1:
+                self.assertEqual(num, d)
+            else:
+                self.assertEqual(num, d + hold_last)
+        self.assertEqual(res.length_ms, sum(delays) + hold_last)
+        # A viewer without APNG shows the first frame.
+        first = check_and_read_png_plain(self, res.data)
+        self.assertEqual(first, scale_ref(w, h, images[0].pixels, scale))
+        return res, apng, notes
+
+    def random_clip(self, w, h, frames, colours, changes):
+        pool = [self.rnd.randrange(1 << 24) for _ in range(colours)]
+        px = [self.rnd.choice(pool) for _ in range(w * h)]
+        images = [pm.Image(w, h, list(px))]
+        for _ in range(frames - 1):
+            px = list(px)
+            for _ in range(changes):
+                px[self.rnd.randrange(w * h)] = self.rnd.choice(pool)
+            images.append(pm.Image(w, h, px))
+        return images
+
+    def test_whole_ms_delays_add_up_exactly(self):
+        d60 = pm.frame_delays(60, 1, 60, per_second=1000)
+        self.assertEqual(set(d60), {16, 17})
+        self.assertEqual(sum(d60), 1000)
+        self.assertEqual(d60[:3], [17, 16, 17])
+        self.assertEqual(sum(pm.frame_delays(300, 1, 60, per_second=1000)), 5000)
+        self.assertEqual(sum(pm.frame_delays(7, 1, 60, per_second=1000)), 117)  # 116.67
+        d30 = pm.frame_delays(30, 1, 30, per_second=1000)
+        self.assertEqual(set(d30), {33, 34})
+        self.assertEqual(sum(d30), 1000)
+        d60e2 = pm.frame_delays(30, 2, 60, per_second=1000)
+        self.assertEqual(set(d60e2), {33, 34})
+        self.assertEqual(sum(d60e2), 1000)
+        d30e2 = pm.frame_delays(15, 2, 30, per_second=1000)
+        self.assertEqual(set(d30e2), {66, 67})
+        self.assertEqual(sum(d30e2), 1000)
+        # every prefix stays within half a millisecond of the real time
+        for count, every, fps in ((90, 1, 60), (45, 1, 30), (40, 2, 60), (25, 2, 30)):
+            ds = pm.frame_delays(count, every, fps, per_second=1000)
+            for k in range(count + 1):
+                self.assertLessEqual(abs(sum(ds[:k]) - 1000 * every * k / fps), 0.5)
+
+    def test_whole_ms_delays_in_the_file(self):
+        images = [pm.Image(3, 2, [k, 0, 1, 2, 3, 4]) for k in range(60)]
+        delays = pm.frame_delays(60, 1, 60, per_second=1000)
+        res, apng, notes = self.assert_clip(images, delays)
+        self.assertEqual(notes, [])
+        self.assertEqual([f["fctl"][5] for f in apng["frames"]], delays)
+        self.assertEqual({f["fctl"][6] for f in apng["frames"]}, {1000})
+        self.assertEqual(sum(f["fctl"][5] for f in apng["frames"]), 1000)
+        images = [pm.Image(3, 2, [k, 0, 1, 2, 3, 4]) for k in range(30)]
+        delays = pm.frame_delays(30, 1, 30, per_second=1000)
+        res, apng, _ = self.assert_clip(images, delays)
+        self.assertEqual(sum(f["fctl"][5] for f in apng["frames"]), 1000)
+
+    def test_random_pictures_palette(self):
+        images = self.random_clip(37, 23, 8, 40, 30)
+        res, apng, notes = self.assert_clip(images, [17, 16, 17, 17, 16, 17, 17, 16])
+        self.assertEqual(apng["colour_type"], 3)
+        self.assertEqual(notes, [])
+        images = [pm.Image(19, 13, [self.rnd.randrange(100) for _ in range(19 * 13)])
+                  for _ in range(5)]
+        self.assert_clip(images, [33, 34, 33, 33, 34])
+
+    def test_exactly_255_colours_stay_palette(self):
+        pool = list(range(0, 255 * 3, 3))
+        images = [pm.Image(32, 16, [pool[(i * 7 + k * 31) % 255] for i in range(32 * 16)])
+                  for k in range(3)]
+        res, apng, _ = self.assert_clip(images, [20, 20, 20])
+        self.assertEqual(apng["colour_type"], 3)
+
+    def test_256_colours_and_more_are_rgba_and_lossless(self):
+        pool = [rgb(i, 255 - i, (i * 37) & 255) for i in range(256)]
+        px = [pool[i % 256] for i in range(32 * 16)]
+        px2 = list(px)
+        px2[5] = pool[9]
+        px2[300] = pool[200]
+        res, apng, notes = self.assert_clip([pm.Image(32, 16, px), pm.Image(32, 16, px2)], [20, 20])
+        self.assertEqual(apng["colour_type"], 6)
+        self.assertEqual(notes, [])
+        images = self.random_clip(24, 20, 5, 1000, 40)
+        self.assert_clip(images, [20] * 5, scale=2)
+        many = [pm.Image(64, 48, [self.rnd.randrange(1 << 24) for _ in range(64 * 48)])]
+        self.assert_clip(many, [20])
+
+    def test_scale_2_and_3(self):
+        images = self.random_clip(13, 9, 4, 20, 6)
+        for n in (2, 3):
+            self.assert_clip(images, [17] * 4, scale=n)
+
+    def test_unchanged_frames_are_merged(self):
+        a = pm.Image(6, 5, [1] * 30)
+        b = pm.Image(6, 5, [1] * 29 + [2])
+        res, apng, _ = self.assert_clip([a, a, b, b, b, a], [17, 16, 17, 17, 16, 17])
+        self.assertEqual([f["fctl"][5] for f in apng["frames"]], [33, 50, 17])
+        self.assertEqual(res.length_ms, 100)
+
+    def test_one_changed_pixel_gives_a_one_pixel_frame(self):
+        px = [self.rnd.choice((10, 20, 30)) for _ in range(40 * 30)]
+        px2 = list(px)
+        px2[17 * 40 + 23] = 0xABCDEF
+        res, apng, _ = self.assert_clip([pm.Image(40, 30, px), pm.Image(40, 30, px2)], [20, 20])
+        self.assertEqual(apng["frames"][1]["fctl"][1:5], (1, 1, 23, 17))
+        res, apng, _ = self.assert_clip([pm.Image(40, 30, px), pm.Image(40, 30, px2)], [20, 20],
+                                        scale=2)
+        self.assertEqual(apng["frames"][1]["fctl"][1:5], (2, 2, 46, 34))
+
+    def test_blend_over_is_used_when_it_is_smaller(self):
+        # noisy picture, two corners change: the box is the whole picture,
+        # and the unchanged middle as see-through is far smaller
+        for colours in (60, 400):  # palette, then RGBA
+            px = [self.rnd.randrange(colours) for _ in range(64 * 64)]
+            px2 = list(px)
+            px2[0] = 1 << 20
+            px2[-1] = (1 << 20) + 1
+            res, apng, _ = self.assert_clip([pm.Image(64, 64, px), pm.Image(64, 64, px2)], [20, 20])
+            self.assertEqual(apng["frames"][1]["fctl"][1:5], (64, 64, 0, 0))
+            self.assertEqual(apng["frames"][1]["fctl"][8], 1, "blend OVER")
+        # a solid change of the whole box: SOURCE
+        a = pm.Image(8, 8, [1] * 64)
+        b = pm.Image(8, 8, [2] * 64)
+        res, apng, _ = self.assert_clip([a, b], [20, 20])
+        self.assertEqual(apng["frames"][1]["fctl"][8], 0, "blend SOURCE")
+
+    def test_hold_and_loop(self):
+        a = pm.Image(2, 2, [0, 1, 2, 3])
+        b = pm.Image(2, 2, [3, 2, 1, 0])
+        res, apng, _ = self.assert_clip([a, b], [100, 100], hold_last=800)
+        self.assertEqual([f["fctl"][5] for f in apng["frames"]], [100, 900])
+        self.assertEqual(res.length_ms, 1000)
+        self.assertEqual(apng["plays"], 0)
+        _res, apng, _ = self.encode([a, b], [100, 100], loop=3)
+        self.assertEqual(apng["plays"], 4)  # 3 more plays after the first
+        _res, apng, _ = self.encode([a, b], [100, 100], loop=None)
+        self.assertEqual(apng["plays"], 1)
+
+    def test_too_short_delays_are_raised_and_said(self):
+        images = [pm.Image(1, 2, [k, 0]) for k in range(3)]
+        res, apng, notes = self.encode(images, [10, 11, 0])
+        self.assertEqual([f["fctl"][5] for f in apng["frames"]], [20, 11, 20])
+        self.assertEqual(len(notes), 1)
+        self.assertIn("100 ms", notes[0])
+
+    def test_sequence_numbers_and_chunk_order_by_hand(self):
+        R, G, B = 0xFF0000, 0x00FF00, 0x0000FF
+        a = pm.Image(2, 2, [R, G, B, R])
+        b = pm.Image(2, 2, [R, G, B, G])
+        c = pm.Image(2, 2, [B, G, B, G])
+        data = pm.encode_apng([a, b, c], [17, 16, 17], warn=lambda m: None).data
+        p = 8
+        seen = []
+        while p < len(data):
+            (n,) = struct.unpack(">I", data[p:p + 4])
+            t = data[p + 4:p + 8]
+            body = data[p + 8:p + 8 + n]
+            seq = struct.unpack(">I", body[:4])[0] if t in (b"fcTL", b"fdAT") else None
+            seen.append((t.decode(), seq))
+            p += 12 + n
+        self.assertEqual(seen, [
+            ("IHDR", None), ("acTL", None), ("PLTE", None), ("tRNS", None),
+            ("fcTL", 0), ("IDAT", None), ("fcTL", 1), ("fdAT", 2), ("fcTL", 3), ("fdAT", 4),
+            ("IEND", None),
+        ])
+        body = data[8 + 8:8 + 8 + 13]
+        self.assertEqual(body, struct.pack(">IIBBBBB", 2, 2, 8, 3, 0, 0, 0))
+        apng = read_apng(self, data)
+        self.assertEqual([f["fctl"][1:5] for f in apng["frames"]],
+                         [(2, 2, 0, 0), (1, 1, 1, 1), (1, 1, 0, 0)])
+
+    def test_the_reader_follows_dispose_and_blend(self):
+        # A hand-made 2x1 APNG that uses dispose BACKGROUND and PREVIOUS,
+        # to show the test reader itself is right.
+        def frame_data(indices, w):
+            return zlib.compress(b"\x00" + bytes(indices))
+
+        pal = bytes((0, 0, 0, 255, 0, 0, 0, 255, 0))  # see-through, red, green
+        out = b"\x89PNG\r\n\x1a\n"
+        out += apng_chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 1, 8, 3, 0, 0, 0))
+        out += apng_chunk(b"acTL", struct.pack(">II", 4, 0))
+        out += apng_chunk(b"PLTE", pal) + apng_chunk(b"tRNS", b"\x00")
+        out += fctl(0, 2, 1, 0, 0, 1, 10, 0, 0) + apng_chunk(b"IDAT", frame_data([1, 1], 2))
+        # green on the right, then restored to red (PREVIOUS)
+        out += fctl(1, 1, 1, 1, 0, 1, 10, 2, 0)
+        out += apng_chunk(b"fdAT", struct.pack(">I", 2) + frame_data([2], 1))
+        # green on the left with OVER and a see-through right half; then cleared
+        out += fctl(3, 2, 1, 0, 0, 1, 10, 1, 1)
+        out += apng_chunk(b"fdAT", struct.pack(">I", 4) + frame_data([2, 0], 2))
+        out += fctl(5, 2, 1, 0, 0, 1, 10, 0, 0)
+        out += apng_chunk(b"fdAT", struct.pack(">I", 6) + frame_data([2, 2], 2))
+        out += apng_chunk(b"IEND", b"")
+        apng = read_apng(self, out)
+        R, G = 0xFF0000, 0x00FF00
+        self.assertEqual([f["pixels"] for f in apng["frames"]],
+                         [[R, R], [R, G], [G, R], [G, G]])
+        with self.assertRaises(AssertionError):  # a wrong sequence number is caught
+            read_apng(self, out.replace(struct.pack(">I", 4) + frame_data([2, 0], 2),
+                                        struct.pack(">I", 9) + frame_data([2, 0], 2)))
+
+    def test_bad_input_is_refused(self):
+        a = pm.Image(2, 2, [0] * 4)
+        with self.assertRaises(pm.MediaError):
+            pm.encode_apng([a, pm.Image(3, 2, [0] * 6)], [1, 1])
+        with self.assertRaises(pm.MediaError):
+            pm.encode_apng([], [])
+        with self.assertRaises(pm.MediaError):
+            pm.encode_apng([a, a], [17])
+        with self.assertRaises(pm.MediaError):
+            pm.encode_apng([a], [-1])
+        with self.assertRaises(pm.MediaError):
+            pm.encode_apng([a], [16.7])
+        with self.assertRaises(pm.MediaError):
+            pm.encode_apng([a], [17], hold_last=-1)
+        with self.assertRaises(pm.MediaError):  # past 65.535 s for one frame
+            pm.encode_apng([a], [60000], hold_last=6000)
+
+    def test_info_reads_an_apng(self):
+        images = self.random_clip(10, 8, 6, 9, 3)
+        res = pm.encode_apng(images, pm.frame_delays(6, 1, 60, per_second=1000),
+                             hold_last=800, warn=lambda m: None)
+        s = pm.apng_summary(res.data)
+        self.assertEqual((s["width"], s["height"], s["frames"], s["plays"]),
+                         (10, 8, res.frames_written, 0))
+        self.assertEqual(s["length"] * 1000, res.length_ms)
+        self.assertEqual(s["colours"], len(set().union(*(i.pixels for i in images))))
+        self.assertIsNone(pm.apng_summary(pm.encode_png(images[0])))
+        broken = bytearray(res.data)
+        broken[60] ^= 1
+        with self.assertRaises(pm.MediaError):
+            pm.apng_summary(bytes(broken))
+
+    @unittest.skipUnless(sample_files(), "no simulator pictures found")
+    def test_real_simulator_pictures(self):
+        files = sample_files()
+        images = [pm.read_png(f) for f in files]
+        delays = pm.frame_delays(len(images), 1, 60, per_second=1000)
+        self.assert_clip(images, delays)
+        self.assert_clip(images[:2], delays[:2], scale=2)
+        res = pm.encode_apng(files, delays, warn=lambda m: None)
+        apng = read_apng(self, res.data)
+        ref = merged_reference(images, delays)
+        self.assertEqual([f["pixels"] for f in apng["frames"]], [p for p, _ in ref])
+
+
 class CommandLineTests(unittest.TestCase):
     def test_gif_from_a_frame_folder_and_info(self):
         rnd = random.Random(6)
@@ -838,6 +1268,81 @@ class CommandLineTests(unittest.TestCase):
             with contextlib.redirect_stdout(text):
                 self.assertEqual(pm.main(["gif", out, *files, "--every", "3"]), 0)
             self.assertIn("frames in 3", text.getvalue())
+
+    def test_apng_from_a_frame_folder_and_info(self):
+        rnd = random.Random(8)
+        with work_dir() as d:
+            px = [rnd.randrange(5) for _ in range(12 * 8)]
+            images = []
+            for n in range(10):
+                px = list(px)
+                px[rnd.randrange(96)] = 100 + n  # every frame differs
+                images.append(px)
+                with open(os.path.join(d, f"frame-{n:05d}.png"), "wb") as f:
+                    f.write(rgb_png(12, 8, px))
+            out = os.path.join(d, "clip.png")
+            text = io.StringIO()
+            with contextlib.redirect_stdout(text):
+                code = pm.main(["apng", out, "--dir", d, "--from", "1", "--to", "9",
+                                "--fps", "60", "--scale", "2", "--hold-last", "80"])
+            self.assertEqual(code, 0)
+            # 9 frames of 1/60 s = 150 ms, plus 800 ms of hold
+            self.assertEqual(text.getvalue().strip(),
+                             f"frames in 9, frames written 9, {os.path.getsize(out)} bytes, 0.950 s")
+            with open(out, "rb") as f:
+                apng = read_apng(self, f.read())
+            self.assertEqual([fr["pixels"] for fr in apng["frames"]],
+                             [scale_ref(12, 8, p, 2) for p in images[1:]])
+            self.assertEqual([fr["fctl"][5] for fr in apng["frames"]],
+                             [17, 16, 17, 17, 16, 17, 17, 16, 817])
+            text = io.StringIO()
+            with contextlib.redirect_stdout(text):
+                self.assertEqual(pm.main(["info", out]), 0)
+            line = text.getvalue().strip()
+            self.assertIn("APNG 24x16", line)
+            self.assertIn("9 frames, 0.950 s, loops for ever", line)
+
+            # every 2nd frame of a 30 fps run, plays once, from a list of files
+            files = [os.path.join(d, f"frame-{n:05d}.png") for n in (0, 2, 4)]
+            text = io.StringIO()
+            with contextlib.redirect_stdout(text):
+                self.assertEqual(pm.main(["apng", out, *files, "--every", "2", "--loop", "-1"]), 0)
+            self.assertIn("frames in 3, frames written 3", text.getvalue())
+            with open(out, "rb") as f:
+                apng = read_apng(self, f.read())
+            self.assertEqual([fr["fctl"][5] for fr in apng["frames"]], [67, 66, 67])
+            self.assertEqual(apng["plays"], 1)
+
+            # a name other than .png gets a note
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                self.assertEqual(pm.main(["apng", os.path.join(d, "c.apng"), *files]), 0)
+            self.assertIn("name an APNG .png", err.getvalue())
+
+    def test_apng_refuses_a_missing_frame_and_bad_input(self):
+        with work_dir() as d:
+            with open(os.path.join(d, "frame-00000.png"), "wb") as f:
+                f.write(rgb_png(1, 1, [0]))
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = pm.main(["apng", os.path.join(d, "x.png"), "--dir", d,
+                                "--from", "0", "--to", "1"])
+            self.assertEqual(code, 1)
+            self.assertIn("frame-00001.png", err.getvalue())
+            self.assertFalse(os.path.exists(os.path.join(d, "x.png")))
+            bad = os.path.join(d, "bad.png")
+            with open(bad, "wb") as f:
+                f.write(make_png(1, 1, 2, [bytes(6)], [0], depth=16))
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(pm.main(["apng", os.path.join(d, "y.png"), bad]), 1)
+            self.assertIn("bit depth 16", err.getvalue())
+            self.assertFalse(os.path.exists(os.path.join(d, "y.png")))
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(pm.main(["apng", os.path.join(d, "z.png"), "--dir", d,
+                                          "--from", "3", "--to", "1"]), 1)
+            self.assertIn("--to must not be before --from", err.getvalue())
 
     def test_missing_frame_names_the_file(self):
         with work_dir() as d:

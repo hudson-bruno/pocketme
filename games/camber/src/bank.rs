@@ -35,6 +35,9 @@ pub const CRACKLE: u8 = 9;
 pub const WHOOSH: u8 = 10;
 /// The first of a song's own instruments.
 pub const MUSIC_FIRST: u8 = 11;
+/// The punch of a boost and of the sling's top levels: each song's own
+/// kick (number 11 in both), so the hit is the music's.
+pub const KICK: u8 = 11;
 /// The finish effect's instrument: each song's lead.
 pub const LEAD: u8 = 16;
 
@@ -42,39 +45,39 @@ const I: Instrument = Instrument::NONE;
 
 /// The game's instruments, in number order (their numbers above).
 pub const INSTRUMENTS: [Instrument; MUSIC_FIRST as usize] = [
-    // ENGINE: a growl that the game moves with the speed.
+    // ENGINE: the growl the game moves with the speed (pitch, filter,
+    // volume): three detuned saws, low and closed, so it hums under the
+    // music instead of buzzing.
     Instrument {
-        wave: wave::SAW,
+        wave: wave::SUPER,
         attack: 22,
         release: 49,
-        cutoff: 118,
-        resonance: 70,
-        drive: 2,
+        cutoff: 100,
+        resonance: 30,
+        drive: 1,
         unison: 2,
-        volume: 150,
+        volume: 110,
         ..I
     },
-    // WHINE: the turbine, high above the growl.
-    Instrument {
-        wave: wave::PULSE,
-        duty: 40,
-        attack: 30,
-        release: 49,
-        cutoff: 215,
-        vibrato: 2,
-        vibrato_rate: 48,
-        volume: 55,
-        ..I
-    },
-    // WIND: the air rushing past.
+    // WHINE: the turbine, a band of noise the game moves up with the
+    // speed (its filter): it sings without a held tone.
     Instrument {
         wave: wave::NOISE,
         duty: 2,
+        attack: 30,
+        release: 49,
+        cutoff: 150,
+        resonance: 230,
+        volume: 44,
+        ..I
+    },
+    // WIND: the air rushing past, a low-passed noise.
+    Instrument {
+        wave: wave::NOISE,
         attack: 57,
         release: 70,
         cutoff: 150,
-        resonance: 90,
-        volume: 150,
+        volume: 70,
         ..I
     },
     // CHARGE: a dive's riser.
@@ -199,9 +202,16 @@ pub const S_DIVE_EARLY: u8 = 16;
 pub const S_DIVE_GOOD: u8 = 17;
 pub const S_DIVE_PERFECT: u8 = 18;
 pub const S_DIVE_LATE: u8 = 19;
+/// A low hit: the song's kick, dropping from high.
+pub const S_PUNCH: u8 = 20;
+/// The song's lead jumping an octave: a sling at level 4 and 5.
+pub const S_STAB: u8 = 21;
+/// The song's lead climbing a fifth and an octave and screaming up: a
+/// sling at level 6.
+pub const S_CLIMAX: u8 = 22;
 
 /// Every effect's name, in number order (for the sample sheet).
-pub const EFFECTS: [&str; 20] = [
+pub const EFFECTS: [&str; 23] = [
     "menu move",
     "menu ok",
     "menu back",
@@ -222,7 +232,45 @@ pub const EFFECTS: [&str; 20] = [
     "dive good",
     "dive perfect",
     "dive late",
+    "punch",
+    "stab",
+    "climax",
 ];
+
+/// What a boost pad plays, each effect on its own voice with its pitch
+/// (1/256 semitones): the kick's punch under it, the zap climbing, and
+/// a bright rush of air (the sling's whoosh, a fourth higher).
+pub fn boost_sounds() -> &'static [(u8, i16)] {
+    &[(S_PUNCH, 0), (S_BOOST, 0), (S_SLING, 5 * 256)]
+}
+
+/// What a sling let go at chain level `chain` (1..=6) plays. The
+/// whoosh climbs a whole tone a level. Level 3 adds a landing's thump;
+/// from level 4 the punch is the full kick and the song's lead joins
+/// in: one stab at 4, a stab in fifths at 5, and at 6 the climax, the
+/// lead climbing in fifths over the deepest punch.
+pub fn sling_sounds(chain: u8) -> &'static [(u8, i16)] {
+    const T: i16 = 256;
+    const SLING: [&[(u8, i16)]; 6] = [
+        &[(S_SLING, 0)],
+        &[(S_SLING, 2 * T)],
+        &[(S_SLING, 4 * T), (S_LAND, 0)],
+        &[(S_PUNCH, 0), (S_SLING, 6 * T), (S_STAB, 0)],
+        &[
+            (S_PUNCH, -2 * T),
+            (S_SLING, 8 * T),
+            (S_STAB, 0),
+            (S_STAB, 7 * T),
+        ],
+        &[
+            (S_PUNCH, -5 * T),
+            (S_SLING, 10 * T),
+            (S_CLIMAX, 0),
+            (S_CLIMAX, 7 * T),
+        ],
+    ];
+    SLING[usize::from(chain.clamp(1, 6) - 1)]
+}
 
 const fn n(i: u8, note: u8) -> Step {
     Step::note(i, note, 0)
@@ -318,6 +366,26 @@ pub const fn make(music: &[Instrument], song: &Song) -> BankMaker<4096> {
         w(500),
     ]);
     b.sfx(&[Step::note(ZAP, 60, 200), Step::slide(72, 40), w(250)]);
+    b.sfx(&[Step::note(KICK, 29, 210), w(150)]);
+    b.sfx(&[
+        Step::note(LEAD, 72, 200),
+        w(50),
+        Step::note(LEAD, 84, 200),
+        w(220),
+        Step::vol(0, 40),
+        w(120),
+    ]);
+    b.sfx(&[
+        Step::note(LEAD, 72, 210),
+        w(60),
+        Step::note(LEAD, 79, 210),
+        w(60),
+        Step::note(LEAD, 84, 210),
+        Step::slide(96, 70),
+        w(480),
+        Step::vol(0, 50),
+        w(160),
+    ]);
     b.song(song);
     b
 }
@@ -382,4 +450,8 @@ const _: () = assert!(
 const _: () = assert!(
     zenith::LEAD == LEAD && throne::LEAD == LEAD,
     "the finish effect plays each song's lead"
+);
+const _: () = assert!(
+    zenith::KICK == KICK && throne::KICK == KICK,
+    "the punch plays each song's kick"
 );

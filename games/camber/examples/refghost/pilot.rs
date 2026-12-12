@@ -11,7 +11,7 @@ use camber::race::{
     CARVE_BEND, CARVE_HOLD_BEND, CARVE_START_SPEED, Carve, Class, Ctl, Ev, Mode, Phase, Race,
     SHIPS, SKILLS, TURN_MAX, carve_stick, heat_step, mps,
 };
-use camber::track::{BOOST, CHARGE, FM, SEG_BITS, TRACKS, Track};
+use camber::track::{BOOST, FM, SEG_BITS, TRACKS, Track};
 
 /// Copies of private numbers of `race.rs` (kept in step by hand; the
 /// SAME check fails when they drift): `Class::pace`, `Class::rival_top`,
@@ -130,10 +130,6 @@ fn drive_plain(r: &Race, i: usize, k: &Knobs, fast: &[i32]) -> Ctl {
             break;
         }
         q += 1;
-    }
-    let ahead = tr.seg(at.seg);
-    if sh.shield < 400 && ahead.kind & CHARGE != 0 {
-        tx = -half + FM * 2;
     }
     for (j, o) in r.ships.iter().enumerate().take(usize::from(r.n)) {
         if j == i || o.fall > 0 {
@@ -257,9 +253,6 @@ pub struct Flight {
     pub carves: u32,
     pub slings: [u32; 3],
     pub push: u32,
-    /// Ticks limping (shield ran out), and the lowest shield.
-    pub limp: u32,
-    pub shield: i16,
     pub place: u8,
     /// Every tick's controls equal `Race::drive(0)`'s (checked only when asked).
     pub same: Option<bool>,
@@ -302,8 +295,6 @@ pub fn fly(
         carves: 0,
         slings: [0; 3],
         push: 0,
-        limp: 0,
-        shield: camber::race::SHIELD_MAX,
         place: 0,
         same: if check { Some(true) } else { None },
         corner_min: vec![vec![f64::MAX; 3]; cs.len()],
@@ -354,10 +345,6 @@ pub fn fly(
         if sh.sling > 0 && sh.ctl.brake_l == sh.ctl.brake_r && !sh.ctl.brake_l {
             out.push += 1;
         }
-        if sh.limp {
-            out.limp += 1;
-        }
-        out.shield = out.shield.min(sh.shield);
         if (1..=3).contains(&sh.lap) && sh.fall == 0 {
             let s = i64::from(sh.s);
             for (c, m) in cs.iter().zip(out.corner_min.iter_mut()) {
@@ -573,7 +560,7 @@ pub fn cmd_pilot(paths: &[super::PathFile]) -> std::process::ExitCode {
             pmax
         );
         println!(
-            "  variant      pace  LAGOON finish  best    laps                    top m/s  walls limp s shield brake s lift s carves slings1/2/3 push s | FURNACE finish walls limp s falls | GLACIER finish walls limp s falls"
+            "  variant      pace  LAGOON finish  best    laps                    top m/s  walls brake s lift s carves slings1/2/3 push s | FURNACE finish walls falls | GLACIER finish walls falls"
         );
         for (n, _, k) in &vs {
             for pace in [1024, pmax, pmin] {
@@ -583,7 +570,7 @@ pub fn cmd_pilot(paths: &[super::PathFile]) -> std::process::ExitCode {
                 let l = &f[0];
                 let laps: Vec<String> = l.laps.iter().map(|&x| clock(x)).collect();
                 println!(
-                    "  {:<12} {:>4}  {:<12}  {:<7} {:<22}  {:>6.1}  {:>5} {:>6.1} {:>6} {:>7.1} {:>6.1} {:>6} {:>4}/{}/{} {:>6.1} | {:<14} {:>5} {:>6.1} {:>5} | {:<14} {:>5} {:>6.1} {:>5}",
+                    "  {:<12} {:>4}  {:<12}  {:<7} {:<22}  {:>6.1}  {:>5} {:>7.1} {:>6.1} {:>6} {:>4}/{}/{} {:>6.1} | {:<14} {:>5} {:>5} | {:<14} {:>5} {:>5}",
                     n,
                     pace,
                     clock(l.finish),
@@ -591,8 +578,6 @@ pub fn cmd_pilot(paths: &[super::PathFile]) -> std::process::ExitCode {
                     laps.join(" "),
                     l.top,
                     l.walls,
-                    f64::from(l.limp) / 60.0,
-                    l.shield,
                     f64::from(l.brake) / 60.0,
                     f64::from(l.lift) / 60.0,
                     l.carves,
@@ -602,11 +587,9 @@ pub fn cmd_pilot(paths: &[super::PathFile]) -> std::process::ExitCode {
                     f64::from(l.push) / 60.0,
                     clock(f[1].finish),
                     f[1].walls,
-                    f64::from(f[1].limp) / 60.0,
                     f[1].falls,
                     clock(f[2].finish),
                     f[2].walls,
-                    f64::from(f[2].limp) / 60.0,
                     f[2].falls,
                 );
             }
@@ -630,15 +613,13 @@ pub fn cmd_pilot(paths: &[super::PathFile]) -> std::process::ExitCode {
     println!(
         "\nTHE EQUAL SHIP IN THE OWNER'S RACE: ship 0 (pace 1024, the player's ship) flown by the pilot from the owner's grid place (last) among today's rivals, each path's track, class and seed. The owner's finish is the recorded one."
     );
-    println!(
-        "  class   owner     variant      finish    gap s   gap %  place  walls limp s shield  top m/s"
-    );
+    println!("  class   owner     variant      finish    gap s   gap %  place  walls  top m/s");
     for p in paths {
         for (n, _, k) in &vs {
             let fl = fly(p.track, p.class, Mode::Race, p.seed, 1024, 0, k, false);
             let g = (f64::from(fl.finish) - f64::from(p.finish)) / 60.0;
             println!(
-                "  {:<7} {}  {:<12} {}  {:>+7.2} {:>+6.1}%  {:>5}  {:>5} {:>6.1} {:>6}  {:>6.1}",
+                "  {:<7} {}  {:<12} {}  {:>+7.2} {:>+6.1}%  {:>5}  {:>5}  {:>6.1}",
                 p.class.name(),
                 clock(p.finish),
                 n,
@@ -647,8 +628,6 @@ pub fn cmd_pilot(paths: &[super::PathFile]) -> std::process::ExitCode {
                 100.0 * g * 60.0 / f64::from(p.finish),
                 fl.place,
                 fl.walls,
-                f64::from(fl.limp) / 60.0,
-                fl.shield,
                 fl.top
             );
         }

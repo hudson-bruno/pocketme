@@ -1,6 +1,6 @@
 # CAMBER: the hover racer, at the game's own defaults (RATE 60 FPS, track
 # LAGOON, class BRISK, mode RACE). Run with --boot off --fps 60
-# --frames 1251.
+# --frames 1796.
 #
 # Home screen: one step right to the CAMBER tile.
 90 press right
@@ -27,112 +27,231 @@
 # (PLAY is pressed at 690 on purpose: with this timing the race runs the
 # same as one started right away, so the lines below stay valid.)
 690 press south
-# From 891 the ship drives itself by these lines: every 4 pictures the
-# stick points at the middle of the road seen on two rows, and B (east),
-# the air brake, is pulled when the road runs far off to one side. A
-# closed-loop helper wrote these lines by looking at each picture; they
-# are plain inputs and replay the same race every time.
-# About 930: the opening straight with the rivals ahead.
-# About 939 to 980: the first right bend, with the air brake.
-891 stick left -10290 0
-891 press south
-895 stick left -2380 0
-899 stick left -980 0
-903 stick left 1190 0
-907 stick left 2590 0
-911 stick left 1959 0
-915 stick left 4899 0
-919 stick left 6510 0
-923 stick left 8610 0
-927 stick left 10710 0
-931 stick left 12950 0
-935 stick left 16379 0
-939 stick left 32059 0
-939 press east
-943 stick left 25059 0
-947 stick left 21630 0
-951 stick left 20509 0
-955 stick left 18270 0
-959 stick left 14910 0
-959 release east
-963 stick left 14279 0
-967 stick left 12950 0
-971 stick left 15819 0
-975 stick left 17360 0
-975 press east
-979 stick left 11619 0
-979 release east
-983 stick left 13439 0
-987 stick left 7770 0
-991 stick left 12109 0
-995 stick left 11480 0
-999 stick left 13369 0
-1003 stick left 15540 0
-1007 stick left 12180 0
-1011 stick left 7979 0
-1015 stick left 11970 0
-1019 stick left -5250 0
-1023 stick left -5809 0
-1027 stick left -14980 0
-1031 stick left -9520 0
-1035 stick left -10219 0
-1039 stick left -11970 0
-1043 stick left -1819 0
-1047 stick left -17360 0
-1051 stick left -3779 0
-1055 stick left -18900 0
-1059 stick left -2170 0
-1063 stick left -17920 0
-1067 stick left -9940 0
-1071 stick left -19880 0
-1075 stick left -140 0
-1079 stick left -9590 0
-1083 stick left 4619 0
-1087 stick left -11060 0
-1091 stick left 7210 0
-1095 stick left -12040 0
-1099 stick left -1049 0
-1103 stick left 18690 0
-1107 stick left 9030 0
-1111 stick left -6160 0
-1115 stick left 5950 0
-1119 stick left 8680 0
-1123 stick left 11830 0
-1127 stick left 28980 0
-1127 press south
-# 1131 to 1195: R held, a carve through the long right bend. The tail
-# throws sparks and the first heat mark fills (about 1180); letting go at
-# 1195 gives the sling, a push to about 300 km/h on the next straight.
-# The shield stays full until 1249; the run stops at 1250, as the ship
-# brushes the right wall.
-1131 stick left 16169 0
-1131 press r
-1135 stick left 17920 0
-1139 stick left 18690 0
-1143 stick left 16730 0
-1147 stick left 18830 0
-1151 stick left 16449 0
-1155 stick left 16730 0
-1159 stick left 16520 0
-1163 stick left 16449 0
-1167 stick left 14490 0
-1171 stick left 14630 0
-1175 stick left 12320 0
-1183 stick left 9099 0
-1187 stick left 8190 0
-1191 stick left 6019 0
-1195 stick left 4200 0
-1195 release r
-1199 stick left 1260 0
-1203 stick left -2100 0
-1207 stick left -5670 0
-1211 stick left -7490 0
-1215 stick left -10220 0
-1219 stick left -11760 0
-1223 stick left -12110 0
-1227 stick left 2660 0
-1231 stick left -13860 0
-1235 stick left -8400 0
-1239 stick left -14420 0
-1243 stick left -8749 0
-1247 stick left -5949 0
+# From 891 the ship drives itself by these lines. A closed-loop helper
+# wrote them for the new LAGOON (2026-12-12): it ran the simulator up
+# to each step, found the road (dark grey) in the picture, and set the
+# stick for the next 4 pictures towards the middle of the road further
+# ahead; from 1219 it also held R through the bends and let go where
+# the road ahead turned back. They are plain inputs and replay the
+# same race every time.
+# About 970: the opening straight with the rivals ahead and the
+# chequered banner over the road; the ship passes under it at about
+# 990. About 1130: over a boost pad. About 1175 to 1190: past two
+# rivals, from 8th to 6th.
+891 stick left -32767 0
+895 stick left -18950 0
+899 stick left -19050 0
+903 stick left -28050 0
+907 stick left -19850 0
+911 stick left 24350 0
+915 stick left -22650 0
+919 stick left -9250 0
+923 stick left -8550 0
+927 stick left -3850 0
+931 stick left -7350 0
+935 stick left -5550 0
+939 stick left -4050 0
+943 stick left -3750 0
+947 stick left -2850 0
+951 stick left -1850 0
+955 stick left -2150 0
+959 stick left -1650 0
+963 stick left -850 0
+967 stick left 350 0
+971 stick left 50 0
+975 stick left 550 0
+979 stick left 750 0
+983 stick left 1450 0
+987 stick left 2550 0
+991 stick left 2350 0
+995 stick left 4450 0
+999 stick left 4250 0
+1003 stick left 5550 0
+1007 stick left 6650 0
+1011 stick left 7250 0
+1015 stick left 7450 0
+1019 stick left 7150 0
+1023 stick left 6450 0
+1027 stick left 5950 0
+1031 stick left 5750 0
+1035 stick left 5450 0
+1039 stick left 5150 0
+1043 stick left 5050 0
+1047 stick left 4050 0
+1051 stick left 4250 0
+1055 stick left 3850 0
+1059 stick left 2950 0
+1063 stick left 3150 0
+1067 stick left 2350 0
+1071 stick left 2450 0
+1075 stick left 1850 0
+1079 stick left 1450 0
+1083 stick left 650 0
+1087 stick left 850 0
+1091 stick left -150 0
+1095 stick left 50 0
+1099 stick left -750 0
+1103 stick left -1450 0
+1107 stick left -1650 0
+1111 stick left -2050 0
+1115 stick left -2850 0
+1119 stick left -3250 0
+1123 stick left -3750 0
+1127 stick left 3750 0
+1131 stick left -8950 0
+1135 stick left 2250 0
+1139 stick left -9650 0
+1143 stick left -6750 0
+1147 stick left -10050 0
+1151 stick left -9250 0
+1155 stick left 24550 0
+1159 stick left 6750 0
+1163 stick left 7950 0
+1167 stick left 12850 0
+1171 stick left 6850 0
+1175 stick left 12750 0
+1179 stick left -26750 0
+1183 stick left -16850 0
+1187 stick left 17750 0
+1191 stick left -8550 0
+1195 stick left -8750 0
+1199 stick left -8850 0
+1203 stick left 4650 0
+1207 stick left -5350 0
+1211 stick left -3150 0
+1215 stick left 15150 0
+# 1219 to 1291: R held with the stick right, a carve through the long
+# right bend. The first heat mark fills (about 1285); letting go at
+# 1291 gives the sling (x1, orange edge), up to about 270 km/h.
+1219 stick left 32767 0
+1219 press r
+1223 stick left 7400 0
+1227 stick left 10100 0
+1231 stick left 11300 0
+1235 stick left 12400 0
+1239 stick left 13300 0
+1243 stick left 14800 0
+1247 stick left 15500 0
+1251 stick left 16200 0
+1255 stick left 16600 0
+1259 stick left 15800 0
+1263 stick left 15700 0
+1267 stick left 14600 0
+1271 stick left 14700 0
+1275 stick left 13500 0
+1279 stick left 12600 0
+1283 stick left 11000 0
+1287 stick left 8900 0
+1291 release r
+1291 stick left 7400 0
+1295 stick left 2650 0
+1299 stick left 2500 0
+1303 stick left -2750 0
+1307 stick left -3350 0
+1311 stick left -6450 0
+1315 stick left -2450 0
+1319 stick left -4150 0
+# 1321 to 1345: the ship comes out of the first sling too fast for the
+# long left bend: B (both air brakes) from 1329 with the stick full left;
+# it brushes the outer wall from about 1330 to 1356 (the sling ends at
+# about 1332) and turns away from it. The lines from 1321 on were written by
+# a search helper (2026-12-12) that ran the simulator a few pictures
+# ahead for each choice of stick and buttons and kept the one with the
+# least wall and the most speed; they replay the same race every time.
+1321 stick left -32767 0
+1329 press east
+# 1345 to 1377: L held, a carve through the rest of the left bend; the
+# first heat mark fills at about 1372 and letting go at 1377 gives a
+# short sling (x1, orange edge) that ends against the right wall at
+# about 1396 to 1412.
+1345 release east
+1345 press l
+1349 stick left -24000 0
+1353 stick left -32767 0
+1373 stick left -8000 0
+1377 stick left 32767 0
+1377 release l
+# 1381 to 1645: on along the track, up to about 240 km/h by 1600; at
+# about 1640 a white rival comes past (7th).
+1409 stick left -32767 0
+1421 stick left -8000 0
+1429 stick left -16000 0
+1437 stick left -8000 0
+1441 stick left -24000 0
+1445 stick left 0 0
+1449 stick left -8000 0
+1461 stick left -32767 0
+1465 stick left -16000 0
+1469 stick left 16000 0
+1473 stick left -32767 0
+1477 stick left -8000 0
+1481 stick left 24000 0
+1485 stick left -32767 0
+1489 stick left -16000 0
+1493 stick left 24000 0
+1497 stick left -32767 0
+1501 stick left -8000 0
+1505 stick left -24000 0
+1509 stick left 24000 0
+1513 stick left -32767 0
+1517 stick left 16000 0
+1521 stick left -32767 0
+1525 stick left -16000 0
+1529 stick left 24000 0
+1533 stick left -32767 0
+1537 stick left -24000 0
+1541 stick left -8000 0
+1545 stick left 24000 0
+1549 stick left -32767 0
+1553 stick left -24000 0
+1557 stick left -8000 0
+1561 stick left 24000 0
+1565 stick left -32767 0
+1569 stick left 24000 0
+1573 stick left -32767 0
+1577 stick left -8000 0
+1581 stick left 16000 0
+1585 stick left -24000 0
+1589 stick left 24000 0
+1593 stick left -16000 0
+1597 stick left -8000 0
+1605 stick left 16000 0
+1609 stick left 0 0
+1613 stick left 16000 0
+1617 stick left 8000 0
+1621 stick left 32767 0
+1625 stick left 24000 0
+1633 stick left 0 0
+1637 stick left 16000 0
+# 1645 to 1689: R held, a carve through the right bend in the middle of
+# the road; the first heat mark fills at about 1684. Letting go at 1689
+# gives the sling (x1, orange edge): from 220 up to 305 km/h, past a
+# yellow rival (6th again at about 1764); it ends at about 1780. The run
+# stops at 1795.
+1645 stick left 24000 0
+1645 press r
+1649 stick left 8000 0
+1653 stick left 24000 0
+1657 stick left -8000 0
+1665 stick left 8000 0
+1669 stick left 32767 0
+1677 stick left 0 0
+1681 stick left 32767 0
+1689 stick left -32767 0
+1689 release r
+1705 stick left 0 0
+1709 stick left -8000 0
+1713 stick left 16000 0
+1717 stick left -24000 0
+1721 stick left 24000 0
+1725 stick left 16000 0
+1729 stick left 8000 0
+1733 stick left -32767 0
+1737 stick left -8000 0
+1741 stick left 32767 0
+1753 stick left -8000 0
+1757 stick left 16000 0
+1761 stick left 8000 0
+1769 stick left 16000 0
+1781 stick left 8000 0
+1785 stick left 16000 0

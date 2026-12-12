@@ -343,3 +343,59 @@ fn the_audio_line_goes_round() {
         ]
     );
 }
+
+#[test]
+fn a_pad_hits_low_and_each_sling_level_hits_harder_than_the_last() {
+    use camber::bank::{S_BOOST, S_CLIMAX, S_PUNCH, S_SLING, S_STAB, boost_sounds, sling_sounds};
+    // At most one layer per effect voice (4 to 7).
+    assert!(boost_sounds().len() <= 4);
+    assert!(boost_sounds().iter().any(|&(n, _)| n == S_PUNCH));
+    assert!(boost_sounds().iter().any(|&(n, _)| n == S_BOOST));
+    let mut layers = 0;
+    let mut whoosh = i16::MIN;
+    for chain in 1..=6 {
+        let l = sling_sounds(chain);
+        assert!((1..=4).contains(&l.len()), "level {chain}");
+        assert!(l.len() >= layers, "level {chain} has fewer layers");
+        layers = l.len();
+        // The whoosh climbs every level.
+        let &(_, p) = l.iter().find(|&&(n, _)| n == S_SLING).unwrap();
+        assert!(p > whoosh, "level {chain}");
+        whoosh = p;
+        // The kick and the song's lead only from level 4.
+        let big = l
+            .iter()
+            .any(|&(n, _)| n == S_PUNCH || n == S_STAB || n == S_CLIMAX);
+        assert_eq!(big, chain >= 4, "level {chain}");
+    }
+    assert!(sling_sounds(6).iter().any(|&(n, _)| n == S_CLIMAX));
+    assert_eq!(sling_sounds(0), sling_sounds(1));
+    assert_eq!(sling_sounds(9), sling_sounds(6));
+}
+
+#[test]
+fn the_engine_rises_with_speed_past_the_top_and_surges_on_a_push() {
+    use camber::sfx::{EngineIn, engine_mix};
+    let at = |f, push| {
+        engine_mix(EngineIn {
+            f,
+            push,
+            ..EngineIn::default()
+        })
+    };
+    let mut last = at(0, 0);
+    for f in (32..=480).step_by(32) {
+        let m = at(f, 0);
+        assert!(m.growl > last.growl, "growl at {f}");
+        assert!(m.growl_cut >= last.growl_cut, "growl cut at {f}");
+        assert!(m.wind_vol >= last.wind_vol, "wind at {f}");
+        last = m;
+    }
+    // Over the class's top (256) it still climbs.
+    assert!(at(480, 0).growl > at(256, 0).growl);
+    let (calm, push) = (at(256, 0), at(256, 256));
+    assert!(push.growl > calm.growl);
+    assert!(push.growl_vol > calm.growl_vol);
+    assert!(push.turbine_vol > calm.turbine_vol);
+    assert!(push.wind_vol > calm.wind_vol);
+}

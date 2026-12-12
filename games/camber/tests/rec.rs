@@ -426,7 +426,9 @@ fn noisy_and_slow_races_replay_and_the_longest_is_measured() {
 #[test]
 fn a_full_buffer_is_cut_marked_and_still_sent() {
     let _l = lock();
-    let r = run(2, Class::Steady, Mode::Trial, true, &mut jitter);
+    // The long LAGOON (the 32 KB buffer of 2026-12-12 holds a GLACIER
+    // trial whole).
+    let r = run(0, Class::Steady, Mode::Trial, true, &mut jitter);
     assert!(r.head.cut, "the buffer did not fill: {} bytes", r.head.len);
     assert!(r.head.len as usize > rec::CAP - rec::RUN_MAX);
     assert!(r.sign_seen);
@@ -434,7 +436,7 @@ fn a_full_buffer_is_cut_marked_and_still_sent() {
     assert!(rc.head.cut);
     assert!(!p.matches);
     // The worst case of a send: the whole buffer.
-    println!("{}", row(&r, "GLACIER STEADY TRIAL jitter (full)", true));
+    println!("{}", row(&r, "LAGOON STEADY TRIAL jitter (full)", true));
     assert!(r.head.lines() * LINE_BYTES as u32 >= rec::CAP as u32 - LINE_BYTES as u32 - 8);
 }
 

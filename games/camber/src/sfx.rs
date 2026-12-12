@@ -29,7 +29,7 @@ use game_kit::sound::Sound;
 
 use crate::app::{App, Scene};
 use crate::bank::{CHARGE, ENGINE, Tune, WHINE, WIND};
-use crate::race::{DIVE_CHARGE_MAX, Phase};
+use crate::race::{BOOST_TICKS, CHAIN_MAX, DIVE_CHARGE_MAX, Phase, Ship};
 
 /// The engine's voices, the riser's and the first of the effects'.
 const V_ENGINE: u8 = 0;
@@ -37,6 +37,8 @@ const V_WHINE: u8 = 1;
 const V_WIND: u8 = 2;
 const V_RISER: u8 = 3;
 const V_FX: u8 = 4;
+/// How many effects can sound at once (voices `V_FX..GAME_VOICES`).
+const FX_VOICES: usize = (game_kit::api::sound::GAME_VOICES - V_FX) as usize;
 /// The engine's ramps (a little over a picture at 30 a second).
 const RAMP_MS: u16 = 40;
 /// Song volumes: in a race (under the engine), on the title, paused.
@@ -57,9 +59,9 @@ enum Music {
 pub struct Mixer {
     engine: bool,
     riser: bool,
-    /// Engine pitch, growl cutoff, turbine pitch, turbine volume, wind
-    /// volume, wind cutoff, riser pitch, riser cutoff.
-    last: [i16; 8],
+    /// Growl pitch, cutoff and volume, turbine cutoff and volume, wind
+    /// volume and cutoff, riser pitch, riser cutoff.
+    last: [i16; 9],
     music: Music,
     /// The bank the console was handed (None: none yet, or the console
     /// made no sound in the last call).
@@ -75,7 +77,7 @@ impl Mixer {
         Mixer {
             engine: false,
             riser: false,
-            last: [i16::MIN; 8],
+            last: [i16::MIN; 9],
             music: Music::None,
             tune: None,
             music_vol: 0,
@@ -106,8 +108,19 @@ impl Mixer {
             s.bank(tune.bank());
         }
         let audio = app.opts.audio;
-        while let Some((n, pitch)) = app.take_sound() {
-            if audio.fx() {
+        // Only the last effects of a frame, one per effect voice: more
+        // would only replace each other there, and use up the frame's
+        // command list the engine and the music need (a pad and a top
+        // sling in one frame queue seven).
+        let mut got = [(0, 0); FX_VOICES];
+        let mut k = 0;
+        while let Some(e) = app.take_sound() {
+            got[k % FX_VOICES] = e;
+            k += 1;
+        }
+        if audio.fx() {
+            for i in k.saturating_sub(FX_VOICES)..k {
+                let (n, pitch) = got[i % FX_VOICES];
                 s.sfx_on(self.next, n, 0, pitch);
                 self.next = if self.next + 1 >= game_kit::api::sound::GAME_VOICES {
                     V_FX
@@ -142,58 +155,44 @@ impl Mixer {
             return;
         }
         let sh = &race.ships[0];
-        if !self.engine {
+        // A fresh start sets its levels at once (no swell from full).
+        let fresh = !self.engine;
+        if fresh {
             s.tone(V_ENGINE, ENGINE, 28 * 256, 0);
-            s.tone(V_WHINE, WHINE, 66 * 256, 60);
-            s.tone(V_WIND, WIND, 60 * 256, 1);
+            s.tone(V_WHINE, WHINE, NOISE_PITCH, 0);
+            s.tone(V_WIND, WIND, NOISE_PITCH, 0);
             self.engine = true;
-            self.last = [i16::MIN; 8];
+            self.last = [i16::MIN; 9];
         }
-        // The speed as a share of the class's top (256: top; a boost or
-        // a sling goes over it).
-        let top = race.class.top().max(1);
-        let f = (i64::from(sh.vf.max(0)) * 256 / i64::from(top)).clamp(0, 320) as i32;
         let gone = sh.fall > 0 || sh.out != 0;
-        // Off the ground the growl loses its load and climbs; falling or
-        // flown out it sinks away.
-        let air = if sh.fly > 0 && !gone { 2 * 256 } else { 0 };
-        let boost = if sh.boost > 0 || sh.sling > 0 {
-            3 * 256
-        } else {
-            0
-        };
-        let (growl, turbine) = if gone {
-            (20 * 256, 50 * 256)
-        } else {
-            (28 * 256 + 22 * f + air, 66 * 256 + 26 * f + boost)
-        };
-        let gain = if gone { 0 } else { f };
-        let want = [
-            growl,
-            110 + 70 * f / 256,
-            turbine,
-            (60 + 160 * gain / 256).min(255),
-            (255 * gain * gain / 65_536).min(255) + if sh.fly > 0 && !gone { 40 } else { 0 },
-            (120 + 100 * f / 256).min(255),
-        ];
-        let ms = if gone { 600 } else { RAMP_MS };
-        if self.moved(0, want[0], 16) {
-            s.pitch(V_ENGINE, want[0] as i16, ms);
+        let m = engine_mix(EngineIn {
+            f: speed_share(sh.vf, race.class.top()),
+            push: push(sh),
+            air: sh.fly > 0 && !gone,
+            gone,
+        });
+        let ms = if fresh { 0 } else { m.ms };
+        let b = |v: i32| v.clamp(1, 255) as u8;
+        if self.moved(0, m.growl, 16) {
+            s.pitch(V_ENGINE, m.growl as i16, ms);
         }
-        if self.moved(1, want[1], 3) {
-            s.cutoff(V_ENGINE, want[1].clamp(0, 255) as u8, ms);
+        if self.moved(1, m.growl_cut, 2) {
+            s.cutoff(V_ENGINE, b(m.growl_cut), ms);
         }
-        if self.moved(2, want[2], 16) {
-            s.pitch(V_WHINE, want[2] as i16, ms);
+        if self.moved(2, m.growl_vol, 3) {
+            s.volume(V_ENGINE, b(m.growl_vol), ms);
         }
-        if self.moved(3, want[3], 3) {
-            s.volume(V_WHINE, want[3].clamp(1, 255) as u8, ms);
+        if self.moved(3, m.turbine_cut, 2) {
+            s.cutoff(V_WHINE, b(m.turbine_cut), ms);
         }
-        if self.moved(4, want[4], 3) {
-            s.volume(V_WIND, want[4].clamp(1, 255) as u8, ms);
+        if self.moved(4, m.turbine_vol, 3) {
+            s.volume(V_WHINE, b(m.turbine_vol), ms);
         }
-        if self.moved(5, want[5], 3) {
-            s.cutoff(V_WIND, want[5].clamp(0, 255) as u8, ms);
+        if self.moved(5, m.wind_vol, 3) {
+            s.volume(V_WIND, b(m.wind_vol), ms);
+        }
+        if self.moved(6, m.wind_cut, 2) {
+            s.cutoff(V_WIND, b(m.wind_cut), ms);
         }
 
         // The dive's riser: its pitch climbs with the charge, two octaves
@@ -202,8 +201,8 @@ impl Mixer {
         if charging != self.riser {
             if charging {
                 s.tone(V_RISER, CHARGE, 55 * 256, 120);
-                self.last[6] = i16::MIN;
                 self.last[7] = i16::MIN;
+                self.last[8] = i16::MIN;
             } else {
                 s.cut(V_RISER);
             }
@@ -213,11 +212,11 @@ impl Mixer {
             let c = sh.charge.clamp(0, DIVE_CHARGE_MAX);
             let up = (i64::from(c) * 24 * 256 / i64::from(DIVE_CHARGE_MAX)) as i32;
             let p = 55 * 256 + up;
-            if self.moved(6, p, 16) {
+            if self.moved(7, p, 16) {
                 s.pitch(V_RISER, p as i16, RAMP_MS);
             }
             let cut = if app.cues.pays { 250 } else { 150 };
-            if self.moved(7, cut, 1) {
+            if self.moved(8, cut, 1) {
                 s.cutoff(V_RISER, cut as u8, 30);
             }
         }
@@ -280,6 +279,109 @@ impl Mixer {
                 self.music_vol = vol;
             }
         }
+    }
+}
+
+/// The pitch the engine's two noise voices are held at: the noise runs
+/// fast enough to be smooth (its filters shape it).
+pub const NOISE_PITCH: i16 = 96 * 256;
+
+/// The player's ship as the engine hears it ([`engine_mix`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EngineIn {
+    /// The speed as a share of the class's top (256: top; a pad or a
+    /// sling goes over it): [`speed_share`].
+    pub f: i32,
+    /// How hard a pad or a sling pushes now (0..=256): [`push`].
+    pub push: i32,
+    /// Off the ground.
+    pub air: bool,
+    /// Falling, or flown out.
+    pub gone: bool,
+}
+
+/// What the engine's three voices are moved to ([`engine_mix`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EngineMix {
+    /// The growl's pitch (1/256 semitones), filter cutoff and volume
+    /// (bytes).
+    pub growl: i32,
+    pub growl_cut: i32,
+    pub growl_vol: i32,
+    /// The turbine's band (its filter cutoff) and volume.
+    pub turbine_cut: i32,
+    pub turbine_vol: i32,
+    /// The wind's volume and filter cutoff.
+    pub wind_vol: i32,
+    pub wind_cut: i32,
+    /// How long the moves take.
+    pub ms: u16,
+}
+
+/// The speed `vf` as a share of the class's top `top` (256: top), up to
+/// the fastest sling's 186 %.
+pub fn speed_share(vf: i32, top: i32) -> i32 {
+    (i64::from(vf.max(0)) * 256 / i64::from(top.max(1))).clamp(0, 480) as i32
+}
+
+/// How hard a pad or a sling pushes the ship now (0..=256): a surge
+/// at the moment it starts, falling in half a second to what it holds
+/// while it lasts. A pad surges fully; a sling the more, and holds the
+/// more, the higher its chain.
+pub fn push(sh: &Ship) -> i32 {
+    let mut p = 0;
+    if sh.boost > 0 {
+        let since = i32::from(BOOST_TICKS.saturating_sub(sh.boost));
+        p = 96 + 160 * (15 - since).max(0) / 15;
+    }
+    if sh.sling > 0 {
+        let c = i32::from(sh.chain.max(sh.sling_step).clamp(1, CHAIN_MAX));
+        let since = i32::from(sh.sling_full.saturating_sub(sh.sling)).min(255);
+        let (peak, hold) = (136 + 20 * c, 32 + 12 * c);
+        p = p.max(hold + (peak - hold) * (15 - since).max(0) / 15);
+    }
+    p
+}
+
+/// The engine's three voices for the ship `e` (the examples' renders
+/// use it too). Everything rises with the speed, and goes on rising
+/// past the top at half the rate (a sling's chain keeps climbing); a
+/// push swells it: the growl lifts and opens, the turbine and the wind
+/// rush. Only the growl is a tone (low, three detuned saws, closed);
+/// the turbine and the wind are filtered noise under 2 kHz and 3 kHz,
+/// so nothing piercing is held for minutes.
+pub fn engine_mix(e: EngineIn) -> EngineMix {
+    if e.gone {
+        // Falling or flown out: the growl sinks away, the air goes.
+        return EngineMix {
+            growl: 20 * 256,
+            growl_cut: 80,
+            growl_vol: 120,
+            turbine_cut: 120,
+            turbine_vol: 1,
+            wind_vol: 1,
+            wind_cut: 110,
+            ms: 600,
+        };
+    }
+    let d = if e.f > 256 {
+        256 + (e.f - 256) / 2
+    } else {
+        e.f
+    };
+    let p = e.push.clamp(0, 256);
+    // Off the ground the growl loses its load and climbs.
+    let air = if e.air { 2 * 256 } else { 0 };
+    EngineMix {
+        growl: 28 * 256 + 19 * d + 3 * p + air,
+        growl_cut: (104 + 52 * d / 256 + 28 * p / 256).min(200),
+        growl_vol: (150 + 50 * d / 256 + 40 * p / 256).min(255),
+        turbine_cut: (118 + 36 * d / 256).min(160) + 14 * p / 256,
+        turbine_vol: (24 + 110 * d / 256).min(150) + 50 * p / 256,
+        wind_vol: ((200 * d * d / 65_536).min(200) + 70 * p / 256 + if e.air { 40 } else { 0 })
+            .min(255),
+        wind_cut: (96 + 56 * d / 256).min(160) + 32 * p / 256,
+        ms: RAMP_MS,
     }
 }
 

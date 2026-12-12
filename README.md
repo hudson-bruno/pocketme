@@ -15,21 +15,21 @@
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/media/camber-carve-lap.gif" width="400" alt="CAMBER: a hover ship carves through a long bend and slings past a rival"><br>
+      <img src="docs/media/camber-carve-lap.png" width="400" alt="CAMBER: a hover ship carves through a long bend and slings past a rival"><br>
       <b><a href="games/camber/README.md">CAMBER</a></b>: hover-ship racing, eight ships on 3D tracks
     </td>
     <td width="50%" align="center">
-      <img src="docs/media/mercator-fight.gif" width="400" alt="MERCATOR: a fight with a raider pack seen from behind the ship, with fire from its laser and the gunner's turret"><br>
+      <img src="docs/media/mercator-fight.png" width="400" alt="MERCATOR: a fight with a raider pack seen from behind the ship, with fire from its laser and the gunner's turret"><br>
       <b><a href="games/mercator/README.md">MERCATOR</a></b>: space trading with combat
     </td>
   </tr>
   <tr>
     <td align="center">
-      <img src="docs/media/camber-jump.gif" width="400" alt="CAMBER: a boost pad sends the ship over a jump on the GLACIER track"><br>
+      <img src="docs/media/camber-jump.png" width="400" alt="CAMBER: a boost pad sends the ship over a jump on the GLACIER track"><br>
       CAMBER: a boost pad, then the jump on the GLACIER track
     </td>
     <td align="center">
-      <img src="docs/media/mercator-landing.gif" width="400" alt="MERCATOR: the ship sets down on a planet's landing pad on its jets, then the pilot steps out on foot"><br>
+      <img src="docs/media/mercator-landing.png" width="400" alt="MERCATOR: the ship sets down on a planet's landing pad on its jets, then the pilot steps out on foot"><br>
       MERCATOR: a landing on a planet, then out on foot
     </td>
   </tr>
@@ -178,24 +178,24 @@ Read with care:
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/media/kestrel-gate-run.gif" width="320" alt="KESTREL: a courier craft flies through a beacon gate among the rocks"><br>
+      <img src="docs/media/kestrel-gate-run.png" width="320" alt="KESTREL: a courier craft flies through a beacon gate among the rocks"><br>
       <b><a href="games/kestrel/README.md">KESTREL</a></b><br>
       A courier craft flown through beacon gates in a belt of rock, against the clock.
     </td>
     <td width="50%" align="center">
-      <img src="docs/media/lantern-walk.gif" width="320" alt="LANTERN: a first-person walk through a mine by lamplight"><br>
+      <img src="docs/media/lantern-walk.png" width="320" alt="LANTERN: a first-person walk through a mine by lamplight"><br>
       <b><a href="games/lantern/README.md">LANTERN</a></b><br>
       A first-person walk through an old mine by lamplight, with moths that drink the lamp's oil.
     </td>
   </tr>
   <tr>
     <td align="center">
-      <img src="docs/media/drive3d-crest-ford.gif" width="320" alt="DRIVE3D: a rally car goes over a crest and through a ford"><br>
+      <img src="docs/media/drive3d-crest-ford.png" width="320" alt="DRIVE3D: a rally car goes over a crest and through a ford"><br>
       <b><a href="games/drive3d/README.md">DRIVE3D</a></b> (prototype)<br>
       A rally car sliding on gravel, grass and through a ford, on a height map.
     </td>
     <td align="center">
-      <img src="docs/media/proto3d-island-run.gif" width="320" alt="PROTO3D: a small hero runs across a floating island"><br>
+      <img src="docs/media/proto3d-island-run.png" width="320" alt="PROTO3D: a small hero runs across a floating island"><br>
       <b><a href="games/proto3d/README.md">PROTO3D</a></b> (prototype)<br>
       The movement, camera and picture of a 3D platformer on floating islands.
     </td>
@@ -219,8 +219,8 @@ in the [gallery](docs/gallery.md). All fourteen programs on the home screen:
 | <img src="docs/media/stardust-catch.png" width="160" alt="STARDUST"> | [STARDUST](games/stardust/README.md) | A small toy (a comet catches stars), here to prove the game path. |
 | <img src="docs/media/drive3d-bend.png" width="160" alt="DRIVE3D"> | [DRIVE3D](games/drive3d/README.md) | Prototype: a rally car on one short stretch of road. Gamepad only. |
 | <img src="docs/media/proto3d-sail.png" width="160" alt="PROTO3D"> | [PROTO3D](games/proto3d/README.md) | Prototype: a 3D platformer's movement and camera, with four test areas. Needs the gamepad (touch works in its menu only). |
-| <img src="docs/media/bench-city.png" width="160" alt="BENCH"> | [BENCH](games/bench/README.md) | Not a game: a speed test that finds how much drawing fits one frame on the real board. |
-| <img src="docs/media/padtest-inputs.png" width="160" alt="PADTEST"> | [PADTEST](games/padtest/README.md) | An input test: shows everything a game receives (buttons, sticks, triggers, touch, motion, four pads). |
+| <img src="docs/media/bench-street.png" width="160" alt="BENCH"> | [BENCH](games/bench/README.md) | Not a game: a speed test that finds how much drawing fits one frame on the real board. |
+| <img src="docs/media/padtest-held.png" width="160" alt="PADTEST"> | [PADTEST](games/padtest/README.md) | An input test: shows everything a game receives (buttons, sticks, triggers, touch, motion, four pads). |
 
 The games are original designs made for this console. How they were
 built, what each one taught and what they cost in memory is in

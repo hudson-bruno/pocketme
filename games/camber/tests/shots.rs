@@ -70,9 +70,9 @@ fn take_shots() {
             d.auto();
             let r = &d.app.race;
             let sh = &r.ships[0];
-            let seg = *tr.seg(tr.index(sh.s));
-            let next = *tr.seg(tr.index(sh.s + (1 << SEG_BITS) * 2));
-            let ahead = *tr.seg(tr.index(sh.s + (1 << SEG_BITS) * 5));
+            let seg = tr.seg(tr.index(sh.s));
+            let next = tr.seg(tr.index(sh.s + (1 << SEG_BITS) * 2));
+            let ahead = tr.seg(tr.index(sh.s + (1 << SEG_BITS) * 5));
             let near_rivals = r.ships[1..]
                 .iter()
                 .filter(|o| {

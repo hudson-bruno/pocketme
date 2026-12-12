@@ -83,10 +83,15 @@ pub const VERSION: u8 = 2;
 /// 3: chained slings, heat lost only at a wall (2026-12-10); 4: the
 /// catch fence (fly-outs) and the dive, the rivals' dive too; 5: the
 /// dive charges by its fall and keeps the charge on the road, a let-go
-/// just before touchdown adding a bonus (2026-12-12).
-pub const RULES: u8 = 5;
-/// The buffer: at most this many bytes of runs.
-pub const CAP: usize = 16_384;
+/// just before touchdown adding a bonus (2026-12-12); 6: no shield (a
+/// hard wall hit costs one chain level), a sideways push in nose-to-tail
+/// bumps, the rivals' new carve, and the long LAGOON (2026-12-12). A
+/// recording of other rules is refused with its rules number, never
+/// replayed as a failure.
+pub const RULES: u8 = 6;
+/// The buffer: at most this many bytes of runs (32 KB since 2026-12-12:
+/// a long LAGOON race of about 3 minutes needs about 23 KB; 16 KB before).
+pub const CAP: usize = 32_768;
 /// Bytes on one data line (56 characters of base64).
 pub const LINE_BYTES: usize = 42;
 /// At most one line per this much game time (and one per call).
@@ -458,7 +463,6 @@ pub fn race_check(r: &Race) -> u32 {
             sh.ctl.steer,
             i32::from(sh.lap),
             i32::from(sh.counted),
-            i32::from(sh.shield),
             i32::from(sh.pace),
             i32::from(sh.lane),
             i32::from(sh.carve),
@@ -469,7 +473,6 @@ pub fn race_check(r: &Race) -> u32 {
             c.bytes(&v.to_le_bytes());
         }
         c.bytes(&[
-            u8::from(sh.limp),
             sh.boost,
             sh.fall,
             sh.ghost,

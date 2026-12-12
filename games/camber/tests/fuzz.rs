@@ -27,8 +27,8 @@ mod common;
 
 use camber::app::{Keys, PAUSE_LINES, Scene};
 use camber::race::{
-    CHAIN_MAX, CHAIN_TICKS, COUNT, Carve, Class, HEAT_3, LAPS, Mode, Phase, REWARD, Race,
-    SHIELD_MAX, SHIPS, Ship,
+    CHAIN_MAX, CHAIN_TICKS, COUNT, Carve, Class, HEAT_3, LAPS, Mode, Phase, REWARD, Race, SHIPS,
+    Ship,
 };
 use camber::scene::{Detail, ViewKind};
 use camber::track::{FM, TRACKS};
@@ -213,7 +213,6 @@ fn run(track: u8, fast: bool, minutes: u64, seed: u64) -> Seen {
             let sh = &r.ships[i];
             carve_in_range(sh, i, r.class, dived.note(i, sh));
             assert!((0..len).contains(&sh.s), "ship {i} s {}", sh.s);
-            assert!((0..=SHIELD_MAX).contains(&sh.shield));
             assert!(sh.lap <= LAPS + 1);
             assert!(sh.h < FM * 60 && sh.h > -FM * 80, "ship {i} h {}", sh.h);
             let half = tr.at(sh.s).half * 256;
@@ -520,21 +519,20 @@ fn piloted(track: u8, class: Class, mode: Mode, seed: u64) -> (Vec<Ship>, [u32; 
             // A let-go: the reward's ticks for its step added to what was
             // left, up to CHAIN_TICKS (counted down once in the tick of
             // the let-go); a rival's is counted. A hard wall hit in the
-            // same tick takes a level (and maybe the step) back, so its
-            // step is not the let-go's: only the length is checked there.
-            // A dive's pay adds ticks for its charge on top (at least
-            // the step's own; tests/dive.rs checks how many).
-            let walled = sh.shield < before[i].shield;
+            // same tick takes a step off (2026-12-12), so such a tick is
+            // not checked. A dive's pay adds ticks for its charge on
+            // top (at least the step's own; tests/dive.rs checks how
+            // many).
             let dove = before[i].charge > 0 && sh.charge == 0;
-            if sh.sling_step != 0 && sh.sling > before[i].sling && dove {
+            let hit_now = sh.hit == 8 && before[i].hit == 0;
+            if hit_now {
+            } else if sh.sling_step != 0 && sh.sling > before[i].sling && dove {
                 let k = usize::from(sh.sling_step - 1);
                 assert!(
                     sh.sling >= (before[i].sling + REWARD.ticks[k]).min(CHAIN_TICKS) - 1
                         && sh.sling < CHAIN_TICKS,
                     "ship {i} step {k}"
                 );
-            } else if sh.sling_step != 0 && sh.sling > before[i].sling && walled {
-                assert!(sh.sling < CHAIN_TICKS, "ship {i}");
             } else if sh.sling_step != 0 && sh.sling > before[i].sling {
                 let k = usize::from(sh.sling_step - 1);
                 assert_eq!(

@@ -1,10 +1,10 @@
-//! Where the rivals lose their shields (a look for the person tuning).
-use camber::race::{Class, Mode, Race, SHIPS};
+//! Where the rivals touch the walls (a look for the person tuning).
+use camber::race::{Class, Mode, Race};
 use camber::track::TRACKS;
 
 #[test]
 #[ignore]
-fn where_shields_go() {
+fn where_walls_are_hit() {
     for track in 0..TRACKS.len() as u8 {
         let mut r = Race::new();
         r.setup(track, Class::Brisk, Mode::Race, 0);
@@ -12,22 +12,19 @@ fn where_shields_go() {
         let mut loss = vec![0i32; tr.n()];
         let mut bump = 0i32;
         for _ in 0..60 * 200 {
-            let before: Vec<i16> = r.ships.iter().map(|s| s.shield).collect();
             let hits: Vec<u8> = r.ships.iter().map(|s| s.hit).collect();
             r.step(None);
             while r.take_ev().is_some() {}
-            for i in 0..SHIPS {
-                let d = i32::from(before[i]) - i32::from(r.ships[i].shield);
-                if d > 0 {
-                    let sh = &r.ships[i];
+            for (sh, &was) in r.ships.iter().zip(&hits) {
+                // A new touch: a wall near the ship, else a bump.
+                if sh.hit == 8 && was < 7 {
                     let half = tr.at(sh.s).half * 256;
                     if sh.x.abs() > half - 65536 * 2 {
-                        loss[tr.index(sh.s)] += d;
+                        loss[tr.index(sh.s)] += 1;
                     } else {
-                        bump += d;
+                        bump += 1;
                     }
                 }
-                let _ = hits[i];
             }
             if r.ships.iter().all(|s| s.finished()) {
                 break;

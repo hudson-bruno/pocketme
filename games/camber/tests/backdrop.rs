@@ -218,7 +218,9 @@ fn play_starts_the_same_race_whatever_ran_behind_the_menu() {
         assert_eq!(ds[1].app.opts.backdrop, Backdrop::Ship);
         // Same number of pictures before PLAY: the same seed.
         assert!(ds.iter().all(|d| d.app.frames == ds[0].app.frames));
-        for call in 0..30 * 70 {
+        // Past the second lap of the long LAGOON (the pilot's first two
+        // laps: about 170 s at BRISK, 2026-12-11).
+        for call in 0..30 * 190 {
             for d in ds.iter_mut() {
                 d.auto();
             }

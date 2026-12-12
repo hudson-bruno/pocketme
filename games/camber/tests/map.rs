@@ -6,7 +6,7 @@ use camber::track::{MAP_H, MAP_W, TRACKS};
 #[test]
 fn every_track_fits_its_map_box_and_fills_it() {
     for tr in &TRACKS {
-        let m = &tr.map;
+        let m = &tr.map();
         // Inside the box, and as large as the shape allows: one side
         // (nearly) as long as the box's.
         assert!(

@@ -16,7 +16,7 @@ runs in two places:
 | Game | What it is |
 |---|---|
 | `bench/` | BENCH: a measuring tool, not a game. A speed test: fixed loads (fills, triangles, corners, 3D scenes, screen sends, CITY, ISLAND) and a ramp that finds the largest load that fits 60 and 30 pictures a second. Only the board's numbers count; the simulator calls it on time whatever the work costs. Moved in from a folder outside the repository on 2026-11-22 (its README, "Moving it in"); its measuring variants at other optimisation levels were not |
-| `camber/` | CAMBER: hover-ship racing on real 3D tracks of flat-shaded polygons (hills, dips, banked turns, a jump, tunnels, open edges). Three tracks, three laps against seven rivals or a time trial, three speed classes; a shield, a recharge lane and boost pads; three details (LOW, MID, HIGH), three views, 30 or 60 frames a second; the touch screen alone can fly a race. Drawn by the shared `crates/game-3d`. The first game with sound: its own effects and two songs (game interface 4; heard in the simulator, the CYD has no speaker). 94 % of the 80 KB code slot (overflow checks off; with the sound; 85 % before it, with SPEED FX, the chain, the map, the catch fence, the dive, its cues and its charge; 66 % on 2026-11-28; it was 94 % of the 56 KB slot on 2026-11-23, with the title's live backdrop) |
+| `camber/` | CAMBER: hover-ship racing on real 3D tracks of flat-shaded polygons (hills, dips, banked turns, a jump, tunnels, open edges). Three tracks, three laps against seven rivals or a time trial, three speed classes; boost pads (no shield since 2026-12-12: walls cost speed and a hard hit the sling's chain); three details (LOW, MID, HIGH), three views, 30 or 60 frames a second; the touch screen alone can fly a race. Drawn by the shared `crates/game-3d`. The first game with sound: its own effects and two songs (game interface 4; heard in the simulator, the CYD has no speaker). 98 % of the 80 KB code slot (overflow checks off; with the sound and the tracks baked in RAM; 94 % before the tracks moved to RAM, 85 % before the sound, with SPEED FX, the chain, the map, the catch fence, the dive, its cues and its charge; 66 % on 2026-11-28; it was 94 % of the 56 KB slot on 2026-11-23, with the title's live backdrop) |
 | `drive3d/` | DRIVE3D: a prototype with a working name, not a finished game. A rally car on gravel, grass and a ford along one short stretch with a hill, a crest and a drop, in 3D with a chase camera; played with the gamepad only (touch does nothing); four details (LOW, MID, HIGH, MAX), 30 frames a second. Drawn by the shared `crates/game-3d`; its code ran 4,252 bytes past the 56 KB code slot (2026-11-23) and fits the 80 KB slot since 2026-11-28 |
 | `hairpin/` | HAIRPIN: a kart race on mountain roads at dusk, drawn as a pseudo-3D road with sprites. Three courses, three laps each, four rivals; brake to charge the battery, boost to pass; three details (LIGHT, NORMAL, HEAVY), two views, 30 or 60 frames a second |
 | `kestrel/` | KESTREL: fly a small courier craft through a drifting rock belt, gate by gate, and dock before the clock runs out. Real flat-shaded 3D polygons (drawn by the shared `crates/game-3d`); three missions, three details (LOW, MID, HIGH), three views, 30 or 60 frames a second |
@@ -197,12 +197,14 @@ The sizes with the 80 KB code slot and game interface 4 (the sound),
 all from one build of this tree (MEASURED ON THE PC by
 `games/build-chip.sh`; they change a little with each edit; every game
 but CAMBER came out 76 to 104 bytes of code smaller than on
-2026-11-28, its data unchanged). Every game but CAMBER has its overflow checks
+2026-11-28, its data unchanged; CAMBER's line is from 2026-12-12,
+after its tracks moved from the constants to RAM, with the flowing long LAGOON
+and its rebuilt back half (905 segments), after the shield went and the rivals' round of that day). Every game but CAMBER has its overflow checks
 on, and no game runs past the code slot:
 
 ```text
 BENCH    code  46348 of 81920 (+0 past the slot)   data  48924 (constants 42968, starting values 5952, zeroed 4)   room left 35800 of 131072
-CAMBER   code  77176 of 81920 (+0 past the slot)   data  29148 (constants 27680, starting values 1464, zeroed 4)   room left 24748 of 131072
+CAMBER   code  80420 of 81920 (+0 past the slot)   data  40628 (constants 17416, starting values 1464, zeroed 21748)   room left 10024 of 131072
 DRIVE3D  code  61516 of 81920 (+0 past the slot)   data  37068 (constants 26536, starting values 10528, zeroed 4)   room left 32488 of 131072
 HAIRPIN  code  37500 of 81920 (+0 past the slot)   data  12588 (constants 12144, starting values 440, zeroed 4)   room left 80984 of 131072
 KESTREL  code  40776 of 81920 (+0 past the slot)   data  20916 (constants 17520, starting values 3392, zeroed 4)   room left 69380 of 131072
@@ -265,7 +267,7 @@ average (1122q-own); DRIVE3D at 30 a second, MAX 26.36 ms standing
 (1122n). The details, and what was not measured, are in each game's
 README.
 
-CAMBER has 4,744 bytes of the 80 KB code slot left (with the sound: its effects, the engine, two songs and two sound banks, 7,852 bytes more of constants; 12,552 before the sound (2026-12-12), with the catch fence, the dive, its cues and its charge; 13,296 before the charge, 17,136 before the cues and 19,604 before the dive, all 2026-12-11; 28,096 on 2026-11-28). In
+CAMBER has 1,500 bytes of the 80 KB code slot left (2026-12-12, with the tracks baked in RAM and the long LAGOON with its rebuilt back half of 905 segments, after the shield went and the rivals' round; 1,488 before the back half; 1,320 before that round; 4,744 with the sound before the tracks moved to RAM: its effects, the engine, two songs and two sound banks, 7,852 bytes more of constants; 12,552 before the sound (2026-12-12), with the catch fence, the dive, its cues and its charge; 13,296 before the charge, 17,136 before the cues and 19,604 before the dive, all 2026-12-11; 28,096 on 2026-11-28). In
 the 56 KB slot it had 3,520 left (2026-11-23, with the title's
 live backdrop; 10,392 on 2026-11-22; with its
 overflow checks off; with them on it had 5,664 left on 2026-11-19, not

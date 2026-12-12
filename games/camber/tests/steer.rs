@@ -20,7 +20,7 @@ use std::time::Instant;
 
 use camber::fixed::turn;
 use camber::race::{COUNT, Class, Ctl, Ev, HOVER, Mode, Phase, Race, SHIPS, mps};
-use camber::track::{BOOST, CHARGE, FM, SEG_BITS, TRACKS};
+use camber::track::{BOOST, FM, SEG_BITS, TRACKS};
 
 /// Writes `text` to `CAMBER_STEER_OUT/<name>-<tag>.txt` when that is set.
 fn save(name: &str, text: &str) {
@@ -135,8 +135,8 @@ struct Bench {
 
 /// The first boundary from 1 on where GLACIER's racing line stays the
 /// same for the next ten boundaries (80 m, more than the pilot looks
-/// ahead at 126 m/s), with no turn of 100 angle units or more, no
-/// recharge lane, no pad where the ship drives (boundaries k and k + 1)
+/// ahead at 126 m/s), with no turn of 100 angle units or more, no pad
+/// where the ship drives (boundaries k and k + 1)
 /// and none off the line further on (a pad on the line changes no
 /// target). Before 2026-11-22 the bench used boundary 1 (the line in the
 /// middle on boundaries 1 to 11, the pad on 8 and 9 on the line); since
@@ -152,7 +152,6 @@ pub fn flat_boundary() -> usize {
             (k..k + 11).all(|j| {
                 let a = tr.seg(j);
                 a.line == l0
-                    && a.kind & CHARGE == 0
                     && (a.kind & BOOST == 0
                         || (j > k + 1 && i32::from(a.pad) * 2 == i32::from(a.line)))
                     && turn(a.yaw, tr.seg(j + 1).yaw).abs() < 100
@@ -337,8 +336,8 @@ struct RivalSum {
 
 /// Is the ship `i` on plain straight road, alone, where its target is
 /// its line and lane: the next six boundaries turn less than 100 angle
-/// units each, the line does not change on them, no pad and no recharge
-/// lane on them or at the look point, no other ship within 24 m ahead,
+/// units each, the line does not change on them, no pad on them or at
+/// the look point, no other ship within 24 m ahead,
 /// not carving, settling, falling or a ghost.
 fn plain(r: &Race, i: usize) -> bool {
     let tr = r.tr();
@@ -350,10 +349,7 @@ fn plain(r: &Race, i: usize) -> bool {
     let l0 = tr.seg(k).line;
     for j in 0..6 {
         let a = tr.seg(k + j);
-        if turn(a.yaw, tr.seg(k + j + 1).yaw).abs() >= 100
-            || a.line != l0
-            || a.kind & (BOOST | CHARGE) != 0
-        {
+        if turn(a.yaw, tr.seg(k + j + 1).yaw).abs() >= 100 || a.line != l0 || a.kind & BOOST != 0 {
             return false;
         }
     }
@@ -418,7 +414,7 @@ fn rivals_steer() {
                 let mut last = [0i32; SHIPS];
                 let mut last_rate = [0i32; SHIPS];
                 let mut prev = [0i32; SHIPS];
-                for _ in 0..60 * 400 {
+                for _ in 0..60 * 480 {
                     r.step(None);
                     while let Some(e) = r.take_ev() {
                         match e {
@@ -541,7 +537,7 @@ fn pilot_time() {
             r.setup(t, Class::Brisk, Mode::Race, 0);
             let start = Instant::now();
             let mut n = 0u32;
-            for _ in 0..60 * 400 {
+            for _ in 0..60 * 480 {
                 r.step(None);
                 while r.take_ev().is_some() {}
                 n += 1;

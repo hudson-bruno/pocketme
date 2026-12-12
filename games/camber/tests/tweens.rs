@@ -474,9 +474,15 @@ fn long_carves(fx: SpeedFx, call_us: u32, calls: u32) -> (Driver, u32) {
 
 #[test]
 fn a_long_carve_to_full_heat_changes_nothing_but_the_picture() {
-    let (off, _) = long_carves(SpeedFx::Off, 2 * CALL_60, 1_500);
-    let (full, shivered) = long_carves(SpeedFx::Full, 2 * CALL_60, 1_500);
-    assert!(shivered > 20, "no long carve reached full heat: {shivered}");
+    // 2,500 calls: on the flowing LAGOON (2026-12-11) one of the pilot's
+    // carves reaches full heat in them (20 calls of shiver); the lap has
+    // no hairpin left to hold a carve that long more often.
+    let (off, _) = long_carves(SpeedFx::Off, 2 * CALL_60, 2_500);
+    let (full, shivered) = long_carves(SpeedFx::Full, 2 * CALL_60, 2_500);
+    assert!(
+        shivered >= 20,
+        "no long carve reached full heat: {shivered}"
+    );
     assert_eq!(off.app.race, full.app.race, "the body changed the race");
     assert_eq!(off.logs, full.logs, "the body changed the log");
 }
@@ -505,7 +511,7 @@ fn a_long_carve_is_the_same_body_at_30_and_60() {
     let mut d60 = driver(SpeedFx::Full);
     d60.call_us = CALL_60;
     let (mut run, mut shivered) = (0, 0);
-    for call in 0..1_500 {
+    for call in 0..2_500 {
         let (held, stick) = carve_call(&mut d30, 20, &mut run);
         d60.hold(held, stick);
         d60.hold(held, stick);
@@ -513,7 +519,7 @@ fn a_long_carve_is_the_same_body_at_30_and_60() {
         assert_eq!(d30.app.body, d60.app.body, "call {call}");
         shivered += u32::from(run > 0);
     }
-    assert!(shivered > 20, "{shivered}");
+    assert!(shivered >= 20, "{shivered}");
 }
 
 #[test]

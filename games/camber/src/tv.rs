@@ -45,8 +45,10 @@ const PLAN: [Shot; 8] = [
 /// How far left of the ship the cameras look (angle), so the ship sits
 /// right of the menu column, about x 116 of 160 (atan(36 / 96)).
 pub const AIM_LEFT: i32 = 3_700;
-/// The made-up race starts again after this many ticks at most.
-pub const RACE_MAX: u32 = 60 * 60 * 6;
+/// The made-up race starts again after this many ticks at most: 10
+/// minutes, past the slowest STEADY race on a track of about 6 km a lap
+/// (5 to 6 minutes for the last ship).
+pub const RACE_MAX: u32 = 60 * 60 * 10;
 /// A side camera stands this far outside the road's edge (between the
 /// lamp posts and arches, 1.2 m out, and the trees, 5 m out or more).
 const SIDE_OUT: i32 = FM * 3;

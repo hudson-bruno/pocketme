@@ -29,7 +29,7 @@ fn run(track: u8, seed: u32, late: bool) -> (Count, Count) {
     me.races = 1;
     rivals.races = 1;
     let mut seen = [Ctl::default(); LATE];
-    for t in 0..60 * 400usize {
+    for t in 0..60 * 480usize {
         let now = r.drive(0);
         let c = seen[t % LATE];
         seen[t % LATE] = now;
@@ -132,13 +132,13 @@ fn where_walls_are_hit() {
         for seed in 0..SEEDS {
             let mut r = Race::new();
             r.setup(track, Class::Wild, Mode::Race, seed);
-            for _ in 0..60 * 400 {
+            for _ in 0..60 * 480 {
                 let before = r.ships[0];
                 r.step(None);
                 while let Some(e) = r.take_ev() {
                     if let Ev::Wall { ship: 0 } = e {
                         let sh = &before;
-                        let seg = (sh.s >> SEG_BITS) as usize % tr.segs.len();
+                        let seg = (sh.s >> SEG_BITS) as usize % tr.n();
                         let (vs, vx) = sh.v_track();
                         let half = tr.at(sh.s).half * 256;
                         hits.push(format!(
@@ -182,7 +182,7 @@ fn where_rivals_leave_the_road() {
         eprintln!("seed {seed} light {light}");
         let mut out = [false; SHIPS];
         let mut far = [0i32; SHIPS];
-        for t in 0..60 * 400 {
+        for t in 0..60 * 480 {
             r.step(None);
             for (i, sh) in r.ships.iter().enumerate() {
                 let half = tr.at(sh.s).half * 256;
@@ -195,7 +195,7 @@ fn where_rivals_leave_the_road() {
                         "  (furthest out {:.1} m)",
                         f64::from(far[i]) / f64::from(FM)
                     );
-                    let seg = (sh.s >> SEG_BITS) as usize % tr.segs.len();
+                    let seg = (sh.s >> SEG_BITS) as usize % tr.n();
                     let (vs, vx) = sh.v_track();
                     eprintln!(
                         "t {t} ship {i} {} seg {seg} kind {:#x} x {:.1}/{:.1} h {:.1} v {} across {} carve {} sling {} chain {}",
