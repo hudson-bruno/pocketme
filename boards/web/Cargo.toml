@@ -1,0 +1,37 @@
+[package]
+name        = "web-board"
+description = "The web board: the console's own code in a web browser (WebAssembly), with the games linked in. A page to try PocketMe before flashing a board."
+version     = "0.1.0"
+edition     = "2024"
+license     = "MIT"
+publish     = false
+
+[lib]
+# cdylib: the .wasm the page loads (build.sh). rlib: the PC tests.
+crate-type = ["cdylib", "rlib"]
+
+# One fixed set of console parts, no switches: the owner's firmware set
+# (boot animation) plus sound, as the simulator plays it. No `settings`
+# app: its pages pair a Bluetooth pad, and a browser takes pads through
+# its own Gamepad API instead.
+[dependencies]
+board-api      = { path = "../../crates/board-api", features = ["sound"] }
+console-core   = { path = "../../crates/console-core", features = ["boot-gather", "sound"] }
+game-api       = { path = "../../crates/game-api" }
+settings-store = { path = "../../crates/settings-store", features = ["sound"] }
+# The games, linked in from the same source as the simulator and the
+# chip (see src/games.rs).
+bench    = { path = "../../games/bench" }
+camber   = { path = "../../games/camber" }
+drive3d  = { path = "../../games/drive3d" }
+hairpin  = { path = "../../games/hairpin" }
+kestrel  = { path = "../../games/kestrel" }
+lander   = { path = "../../games/lander" }
+lantern  = { path = "../../games/lantern" }
+mercator = { path = "../../games/mercator" }
+padtest  = { path = "../../games/padtest" }
+proto3d  = { path = "../../games/proto3d" }
+rooftop  = { path = "../../games/rooftop" }
+skimmer  = { path = "../../games/skimmer" }
+stardust = { path = "../../games/stardust" }
+tundra   = { path = "../../games/tundra" }

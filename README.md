@@ -257,7 +257,8 @@ flowchart TB
         direction LR
         cyd["boards/cyd<br>ESP32 firmware: loads each<br>game file into RAM slots"]
         sim["boards/desktop<br>PC simulator: the games<br>are linked straight in"]
-        cyd ~~~ sim
+        web["boards/web<br>the same console in a<br>web browser (WebAssembly)"]
+        cyd ~~~ sim ~~~ web
     end
 
     GAMES --- gameapi --- CONSOLE --- boardapi --- BOARDS
@@ -341,8 +342,17 @@ by such a run with no window:
 cargo run --no-default-features -- --frames 60 --png /tmp/shot.png
 ```
 
-The root `Cargo.toml` is a workspace for the 28 crates of the PC side
-(the simulator, the shared crates and the games); the firmware, the
+The same console also runs in a web browser, built to WebAssembly
+([boards/web](boards/web/README.md)), with every game, sound, the
+keyboard, the mouse and up to four gamepads. It needs only Rust:
+
+```sh
+boards/web/build.sh                                   # from the repository's root
+python3 -m http.server -d target/web-site 8000        # then open http://localhost:8000/
+```
+
+The root `Cargo.toml` is a workspace for the 29 crates of the PC side
+(the simulator, the web board, the shared crates and the games); the firmware, the
 tools and the experiments stand alone in their own folders. The whole
 PC side is checked by one script:
 
@@ -436,6 +446,7 @@ games/             the fourteen programs, and the build for the chip
 boards/
   cyd/             the ESP32 firmware
   desktop/         the PC simulator
+  web/             the console in a web browser (WebAssembly)
 tools/
   boardctl/        PC tool that talks to the board (screenshots, logs, input)
   media/           makes this documentation's pictures and clips
@@ -466,7 +477,8 @@ or a tool.
 
 Each crate, board and game also has its own README with the detail:
 start with [boards/cyd](boards/cyd/README.md),
-[boards/desktop](boards/desktop/README.md) and
+[boards/desktop](boards/desktop/README.md),
+[boards/web](boards/web/README.md) and
 [games](games/README.md).
 
 ## Status and limits

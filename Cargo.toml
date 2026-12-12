@@ -1,5 +1,5 @@
 # Explicit virtual Cargo workspace for the PC-checked crates (crates/,
-# games/, boards/desktop). Unpinned crates, firmware crates (boards/cyd),
+# games/, boards/desktop, boards/web). Unpinned crates, firmware crates (boards/cyd),
 # tools/ and experiments/ are intentionally excluded so they remain
 # standalone and keep their own toolchains/profiles.
 
@@ -7,6 +7,7 @@
 resolver = "3"
 members = [
     "boards/desktop",
+    "boards/web",
     "crates/board-api",
     "crates/console-core",
     "crates/console-sound",
@@ -57,3 +58,13 @@ opt-level = 2
 inherits = "release"
 overflow-checks = true
 debug-assertions = true
+
+# The web board's WebAssembly build (boards/web/build.sh): small and fast.
+# Overflow checks stay off as in any release build: in a browser a panic
+# stops the whole page (wasm32 has no unwinding), so a sum that runs over
+# wraps round instead. The PC tests (dev profile) keep the checks on.
+[profile.web]
+inherits = "release"
+lto = true
+codegen-units = 1
+panic = "abort"

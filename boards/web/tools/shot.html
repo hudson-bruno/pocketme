@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<!-- A test page for pictures of the web board in a headless browser:
+     put it beside a built site (boards/web/build.sh) and open
+     shot.html#w600,tArrowRight,tKeyZ,w300 . Each step: wN = N page frames
+     at 60 a second, tCODE = tap a key, hCODE = hold, uCODE = let go.
+     The frames run at once (a headless browser runs few real frames),
+     then the picture is drawn 3 times its size. Nothing is kept. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>
+    html, body { margin: 0; background: #0b0f1a; }
+    canvas { display: block; width: 960px; height: 720px; image-rendering: pixelated; }
+    #msg { color: #e2714a; font: 14px monospace; position: absolute; top: 4px; left: 4px; }
+  </style>
+</head>
+<body>
+  <canvas id="screen" width="320" height="240"></canvas>
+  <div id="msg"></div>
+  <script type="module">
+    import { start } from './pocketme.js';
+    const msg = document.getElementById('msg');
+    try {
+      const pm = await start(document.getElementById('screen'), {
+        storage: false,
+        onStop: (m) => { msg.textContent = `STOPPED: ${m}`; },
+      });
+      let t = 0;
+      const frame = () => { t += 1000 / 60; pm.frame(t); };
+      const wait = (n) => { for (let i = 0; i < n; i++) frame(); };
+      for (const step of decodeURIComponent(location.hash.slice(1)).split(',').filter((s) => s)) {
+        const op = step[0];
+        const arg = step.slice(1);
+        if (op === 'w') wait(Number(arg));
+        else if (op === 't') { pm.key(arg, true); wait(2); pm.key(arg, false); wait(2); }
+        else if (op === 'h') pm.key(arg, true);
+        else if (op === 'u') pm.key(arg, false);
+      }
+      pm.draw();
+      document.title = `done page=${pm.page()} frames=${pm.frames()}`;
+    } catch (e) {
+      msg.textContent = String(e);
+    }
+  </script>
+</body>
+</html>

@@ -13,13 +13,17 @@
 #      feature graphs are batched together for full multi-core parallelism.
 #      `boards/desktop` runs with default, `--no-default-features`, and
 #      `--all-features` (window tests use SDL's "offscreen" driver).
+#      `boards/web` is also linted for wasm32-unknown-unknown and built
+#      for it (boards/web/build.sh), and the built program plays every
+#      game in Node (boards/web/tools/smoke.mjs; skipped with a note when
+#      `node` is missing).
 #   2. The shared crates built for two targets with no standard library
 #      at all, to prove they can run on the chip:
 #        - the ESP32 itself (xtensa-esp32-none-elf), "esp" toolchain;
 #        - a bare PC (x86_64-unknown-none), "nightly" toolchain.
 #      Both run in parallel and build `core` from source (-Zbuild-std=core).
 #
-# The root Cargo.toml is an explicit virtual workspace covering these 28
+# The root Cargo.toml is an explicit virtual workspace covering these 29
 # crates (excluding boards/cyd, tools/, experiments/, and crates not listed
 # here), with `[profile.dev] opt-level = 2` (keeping overflow checks and
 # debug assertions enabled).
@@ -31,7 +35,7 @@
 #     --cargo-test   Use plain `cargo test` instead of `cargo nextest`
 #     -h, --help     Show this help
 #   CRATE can be a path (e.g. games/mercator, boards/desktop) or a package
-#   name (e.g. mercator, desktop-board). With none, checks all 28 crates.
+#   name (e.g. mercator, desktop-board). With none, checks all 29 crates.
 set -euo pipefail
 
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -53,6 +57,7 @@ CRATES=(
     crates/console-sound
     crates/console-core
     boards/desktop
+    boards/web
     games/padtest
     games/stardust
     games/lander
@@ -133,6 +138,7 @@ usage() {
 pkg_of() {
     case "$1" in
         boards/desktop) echo "desktop-board" ;;
+        boards/web) echo "web-board" ;;
         *) basename "$1" ;;
     esac
 }
@@ -388,6 +394,22 @@ if is_selected "boards/desktop"; then
             --all-targets -p desktop-board "${f_args[@]}" -- -D warnings
         run_tests -p desktop-board "${f_args[@]}"
     done
+fi
+
+if is_selected "boards/web"; then
+    echo "== boards/web"
+    cargo "+$TC" clippy --offline --locked --target-dir "$TARGET" \
+        --all-targets -p web-board -- -D warnings
+    run_tests -p web-board
+    echo "== boards/web (wasm32-unknown-unknown)"
+    cargo "+$TC" clippy --offline --locked --target-dir "$TARGET" \
+        --target wasm32-unknown-unknown -p web-board -- -D warnings
+    CARGO_TARGET_DIR="$TARGET" "$ROOT/boards/web/build.sh" "$TARGET/web-site"
+    if command -v node >/dev/null 2>&1; then
+        node "$ROOT/boards/web/tools/smoke.mjs" "$TARGET/web-site/pocketme.wasm"
+    else
+        echo "note: node not found, the web program's smoke run is skipped"
+    fi
 fi
 
 # Phase 3: no-std cross-compilation builds (esp + nightly in parallel).

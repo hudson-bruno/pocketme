@@ -120,7 +120,9 @@ menu.
    the file with `game_kit::game!(MyGame);`.
 4. In `boards/desktop`: add `mygame = { path = "../../games/mygame" }` to
    `Cargo.toml`, and `unsafe { LinkedGame::new("MYGAME",
-   mygame::game_entry) }` to `src/games.rs`.
+   mygame::game_entry) }` to `src/games.rs`; the same two lines in
+   `boards/web` (the browser build; its test checks its list against
+   the sample card).
 5. Write `games/mygame/INFO.TXT` (`NAME=MYGAME`, `TAG=SHORT TAG`,
    `TILE=RRGGBB` lines) and, if you like, `games/mygame/art.txt`. Add
    `"mygame"` to `LINKED` in `boards/desktop/tools/make_sample_card.py`
