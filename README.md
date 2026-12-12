@@ -351,6 +351,9 @@ boards/web/build.sh                                   # from the repository's ro
 python3 -m http.server -d target/web-site 8000        # then open http://localhost:8000/
 ```
 
+From the next release on, the project's site has it too, at
+<https://hudson-bruno.github.io/pocketme/play/>.
+
 The root `Cargo.toml` is a workspace for the 29 crates of the PC side
 (the simulator, the web board, the shared crates and the games); the firmware, the
 tools and the experiments stand alone in their own folders. The whole

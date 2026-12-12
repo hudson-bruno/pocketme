@@ -63,6 +63,15 @@ stopped page. The PC tests (`tests/web.rs`, dev profile) keep the checks on.
 A page in a hidden tab gets no frames; when it comes back, the console
 goes on from where it was instead of racing to catch up.
 
+## On the project's site
+
+`.github/workflows/pages.yml` builds it into `play/` next to the
+1-click installer whenever a release is published (or the workflow is
+run by hand), from the same commit as the installer page: it installs
+Rust 1.99.0 with the wasm32 target, fetches the crates of the
+workspace's `Cargo.lock` and runs `build.sh`. The installer's top bar
+links to `play/`, and the page's footer links back.
+
 ## Checks
 
 `boards/desktop/check.sh` checks it with the other PC crates (or alone:

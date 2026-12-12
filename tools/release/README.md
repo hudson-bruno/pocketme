@@ -154,7 +154,9 @@ Then open `http://localhost:8765` in Chrome or Edge. When a `v*` GitHub
 Release is published with `--web-manifest` (or `--web-installer`) assets,
 `../../.github/workflows/pages.yml` builds `_site/` from the release
 assets plus `tools/release/web/index.html` and the clips listed in
-`tools/release/web/media.txt` and deploys to GitHub Pages (with `v*` tags
+`tools/release/web/media.txt`, adds the console for the browser under
+`play/` (`boards/web/build.sh`, built from the same commit; the
+installer's top bar links to it) and deploys to GitHub Pages (with `v*` tags
 allowed alongside `main` in the `github-pages` environment's deployment
 branch policy).
 
