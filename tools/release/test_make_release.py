@@ -254,7 +254,7 @@ class WebInstallerAssetsTests(unittest.TestCase):
         self.assertIn("navigator.serial", html)
         self.assertIn('rel="icon"', html)
         self.assertIn('property="og:image"', html)
-        self.assertIn("https://hudson-bruno.github.io/pocketme/media/camber-carve-lap.gif", html)
+        self.assertIn("https://hudson-bruno.github.io/pocketme/media/camber-straight.png", html)
         self.assertIn("summary_large_image", html)
         self.assertIn('name="theme-color" content="#f7d154"', html)
         self.assertIn("ESP32-2432S028 (2 USB)", html)

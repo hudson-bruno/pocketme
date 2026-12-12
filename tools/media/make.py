@@ -9,12 +9,16 @@ with pocketmedia:
 
     python3 -I tools/media/make.py --sim PATH/TO/pocketme-sim [SCENE ...]
 
-Stills go to docs/media/<name>.png, clips to docs/media/<name>.gif, and
-docs/gallery.md is written again from the clips' captions (the gallery
-shows clips only; the stills are for the other pages). The raw frames go to
-a work folder (default .local/media-work, never into the repository).
-With --reuse, a scene whose raw frames are already in the work folder is
-not run again.
+Stills go to docs/media/<name>.png. Clips are animated PNG (APNG) files,
+also named docs/media/<name>.png, so a clip and a still may not share a
+name (this stops with an error when they do). A clip keeps every K-th frame
+of the scene (its "every", 1 for all clips today: 60 frames a second in a
+60 fps scene, 30 in a 30 fps scene), each delay in whole milliseconds.
+docs/gallery.md is written again from the clips' captions when every scene
+runs (the gallery shows clips only; the stills are for the other pages).
+The raw frames go to a work folder (default .local/media-work, never into
+the repository). With --reuse, a scene whose raw frames are already in the
+work folder is not run again.
 """
 
 import argparse
@@ -59,6 +63,17 @@ def load_scenes():
                 scene["script"] = os.path.basename(scene["script"])
                 scene["game"] = scene["game"].lower()
                 scenes.append(scene)
+    # Stills and clips are both docs/media/<name>.png: every name once.
+    seen = {}
+    for scene in scenes:
+        names = [still["name"] for still in scene.get("stills") or []]
+        names += [clip["name"] for clip in clips_of(scene)]
+        for name in names:
+            if name in seen:
+                raise SystemExit("docs/media/%s.png is made twice (scenes %s and %s): "
+                                 "a clip and a still need different names"
+                                 % (name, seen[name], scene["scene"]))
+            seen[name] = scene["scene"]
     return scenes
 
 
@@ -103,31 +118,37 @@ def run_scene(sim, scene, work):
 
 
 def build_scene(scene, work, out, scale):
-    """Returns the list of (kind, name, caption, bytes) written."""
+    """Returns the list of (kind, name, caption, bytes, about) written; kind
+    is "still" or "clip", and both are written as <name>.png."""
     written = []
     for still in scene.get("stills") or []:
         image = pocketmedia.read_png(frame_path(work, still["frame"]))
         data = pocketmedia.encode_png(pocketmedia.scale_image(image, scale))
         path = os.path.join(out, still["name"] + ".png")
         pocketmedia.write_file(path, data)
-        written.append(("png", still["name"], still["caption"], len(data)))
+        written.append(("still", still["name"], still["caption"], len(data), "still"))
     for clip in clips_of(scene):
         numbers = list(range(clip["from"], clip["to"] + 1, clip["every"]))
-        frames = [pocketmedia.read_png(frame_path(work, n)) for n in numbers]
-        delays = pocketmedia.frame_delays(len(frames), clip["every"], scene["fps"])
-        result = pocketmedia.encode_gif(
-            frames, delays, scale=scale, loop=0, hold_last=clip.get("hold", 80),
+        # Paths, not pictures: the writer reads each frame when it needs it.
+        frames = [frame_path(work, n) for n in numbers]
+        delays = pocketmedia.frame_delays(len(frames), clip["every"], scene["fps"],
+                                          per_second=1000)
+        # "hold" is in hundredths of a second, as it was for the GIF clips.
+        result = pocketmedia.encode_apng(
+            frames, delays, scale=scale, loop=0, hold_last=10 * clip.get("hold", 80),
             warn=lambda text: print("   note:", text, file=sys.stderr))
-        path = os.path.join(out, clip["name"] + ".gif")
+        path = os.path.join(out, clip["name"] + ".png")
         pocketmedia.write_file(path, result.data)
-        written.append(("gif", clip["name"], clip["caption"], len(result.data)))
+        about = "%d frames, %g fps, %.3f s" % (
+            result.frames_written, scene["fps"] / clip["every"], result.length_ms / 1000)
+        written.append(("clip", clip["name"], clip["caption"], len(result.data), about))
     return written
 
 
 def write_gallery(scenes, results, path):
     by_game = {}
     for scene in scenes:
-        clips = [item for item in results.get(scene["scene"], []) if item[0] == "gif"]
+        clips = [item for item in results.get(scene["scene"], []) if item[0] == "clip"]
         by_game.setdefault(scene["game"], []).extend(clips)
     lines = [
         "# Gallery",
@@ -139,6 +160,8 @@ def write_gallery(scenes, results, path):
         "draws, pixel for pixel; they are not photographs of the board, and the",
         "simulator says nothing about speed. The games are played by a script,",
         "not a person, so a clip says nothing about how hard a game is either.",
+        "Each clip is an animated PNG that shows every frame at the game's own",
+        "rate (60 or 30 a second).",
         "`python3 -I tools/media/make.py --sim <built pocketme-sim>` builds them again.",
         "",
     ]
@@ -154,9 +177,9 @@ def write_gallery(scenes, results, path):
         lines += ["<table>"]
         for start in range(0, len(items), 2):
             lines += ["  <tr>"]
-            for kind, name, caption, _size in items[start:start + 2]:
-                lines += ['    <td width="50%%" valign="top"><img src="media/%s.%s" width="400" alt="%s"><br>%s</td>'
-                          % (name, kind, html.escape(caption, quote=True), html.escape(caption, quote=False))]
+            for _kind, name, caption, _size, _about in items[start:start + 2]:
+                lines += ['    <td width="50%%" valign="top"><img src="media/%s.png" width="400" alt="%s"><br>%s</td>'
+                          % (name, html.escape(caption, quote=True), html.escape(caption, quote=False))]
             lines += ["  </tr>"]
         lines += ["</table>"]
     with open(path, "w") as f:
@@ -177,6 +200,8 @@ def main():
         # The simulator is started from boards/desktop, so a path given
         # from the caller's folder must be made absolute first.
         args.sim = os.path.abspath(args.sim)
+    # The same for the work folder, which the simulator writes into.
+    args.work = os.path.abspath(args.work)
 
     scenes = load_scenes()
     names = [scene["scene"] for scene in scenes]
@@ -197,9 +222,9 @@ def main():
                 raise SystemExit("scene %s needs the simulator: give --sim" % scene["scene"])
             run_scene(args.sim, scene, work)
         results[scene["scene"]] = build_scene(scene, work, args.out, args.scale)
-        for kind, name, _caption, size in results[scene["scene"]]:
+        for _kind, name, _caption, size, about in results[scene["scene"]]:
             total += size
-            print("%-18s %s.%s  %d bytes" % (scene["scene"], name, kind, size))
+            print("%-18s %s.png  %d bytes  (%s)" % (scene["scene"], name, size, about))
     print("total %d bytes" % total)
     if not args.scenes:
         write_gallery(scenes, results, os.path.join(ROOT, "docs", "gallery.md"))

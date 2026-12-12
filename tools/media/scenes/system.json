@@ -8,7 +8,7 @@
     "frames": 226,
     "stills": [],
     "clips": [
-      {"from": 0, "to": 224, "every": 4, "name": "boot-gather", "caption": "The whole GATHER boot animation, from a single point to the name POCKETME shrinking into the title of the home screen, then about a second of the home screen."}
+      {"from": 0, "to": 224, "every": 1, "name": "boot-gather", "caption": "The whole GATHER boot animation, from a single point to the name POCKETME shrinking into the title of the home screen, then about a second of the home screen."}
     ]
   },
   {
@@ -20,7 +20,7 @@
     "frames": 180,
     "stills": [],
     "clips": [
-      {"from": 0, "to": 175, "every": 2, "name": "home-row", "caption": "The d-pad moves the choice along the home screen's row of tiles from BENCH to TUNDRA, resting on KESTREL and MERCATOR."}
+      {"from": 0, "to": 175, "every": 1, "name": "home-row", "caption": "The d-pad moves the choice along the home screen's row of tiles from BENCH to TUNDRA, resting on KESTREL and MERCATOR."}
     ]
   },
   {
@@ -32,7 +32,7 @@
     "frames": 240,
     "stills": [],
     "clips": [
-      {"from": 0, "to": 200, "every": 2, "name": "console-start-game", "caption": "From the home screen the d-pad walks to the KESTREL tile and starts it; KESTREL's title menu shows, then the home button opens the pause menu and BACK TO HOME returns to the home screen with KESTREL still chosen."}
+      {"from": 0, "to": 200, "every": 1, "name": "console-start-game", "caption": "From the home screen the d-pad walks to the KESTREL tile and starts it; KESTREL's title menu shows, then the home button opens the pause menu and BACK TO HOME returns to the home screen with KESTREL still chosen."}
     ]
   },
   {
@@ -44,7 +44,7 @@
     "frames": 330,
     "stills": [],
     "clips": [
-      {"from": 104, "to": 310, "every": 2, "name": "console-menu", "caption": "The home button opens the console menu over the home screen: the brightness bar goes down from five steps to two and back up, BOOT ANIM goes from FULL to SHORT, OFF and FULL again, and CLOSE shuts the menu."}
+      {"from": 104, "to": 310, "every": 1, "name": "console-menu", "caption": "The home button opens the console menu over the home screen: the brightness bar goes down from five steps to two and back up, BOOT ANIM goes from FULL to SHORT, OFF and FULL again, and CLOSE shuts the menu."}
     ]
   },
   {
@@ -56,7 +56,7 @@
     "frames": 390,
     "stills": [],
     "clips": [
-      {"from": 214, "to": 372, "every": 2, "name": "console-pause-menu", "caption": "The home button pauses a CAMBER race: the pause menu (RESUME, brightness, volume, BACK TO HOME) stands over the still race and the lap clock stops; the brightness goes one step down and back up, and RESUME lets the race go on."}
+      {"from": 214, "to": 372, "every": 1, "name": "console-pause-menu", "caption": "The home button pauses a CAMBER race: the pause menu (RESUME, brightness, volume, BACK TO HOME) stands over the still race and the lap clock stops; the brightness goes one step down and back up, and RESUME lets the race go on."}
     ]
   },
   {
@@ -68,7 +68,7 @@
     "frames": 270,
     "stills": [],
     "clips": [
-      {"from": 26, "to": 236, "every": 2, "name": "console-card", "caption": "The home screen with the card slot empty says NO CARD; a card goes in and the row of tiles appears with a green CARD READY note, then the card is pulled out: NO CARD again and a red CARD REMOVED note."}
+      {"from": 26, "to": 236, "every": 1, "name": "console-card", "caption": "The home screen with the card slot empty says NO CARD; a card goes in and the row of tiles appears with a green CARD READY note, then the card is pulled out: NO CARD again and a red CARD REMOVED note."}
     ]
   },
   {
@@ -79,12 +79,12 @@
     "fps": 30,
     "frames": 740,
     "stills": [
-      {"frame": 130, "name": "padtest-inputs", "caption": "PADTEST showing player 1's d-pad up and right held, both sticks pushed, the right trigger part pulled, a finger on the screen and the level bubble of a tilted pad."}
+      {"frame": 130, "name": "padtest-held", "caption": "PADTEST showing player 1's d-pad up and right held, both sticks pushed, the right trigger part pulled, a finger on the screen and the level bubble of a tilted pad."}
     ],
     "clips": [
-      {"from": 60, "to": 215, "every": 2, "name": "padtest-inputs", "caption": "PADTEST following player 1's pad: both sticks turn in circles, the triggers rise and fall, the buttons light one after another, a finger drags across the screen and the level bubble follows the tilt."},
-      {"from": 214, "to": 420, "every": 2, "name": "padtest-players", "caption": "Pads 2, 3 and 4 connect, each with its own PAD CONNECTED note; each holds buttons that light in its own row at the right and walks one more button along it, while player 1 holds the d-pad, shoulders, triggers, sticks and a finger on the screen."},
-      {"from": 510, "to": 714, "every": 2, "name": "padtest-motion", "caption": "With nothing held PADTEST goes ON DEMAND. Then the pad alone is tilted round in a circle while it turns: the game wakes, the level bubble and the ACCEL and GYRO numbers follow, and when the pad stops sending motion it shows NO MOTION and goes ON DEMAND again."}
+      {"from": 60, "to": 215, "every": 1, "name": "padtest-inputs", "caption": "PADTEST following player 1's pad: both sticks turn in circles, the triggers rise and fall, the buttons light one after another, a finger drags across the screen and the level bubble follows the tilt."},
+      {"from": 214, "to": 420, "every": 1, "name": "padtest-players", "caption": "Pads 2, 3 and 4 connect, each with its own PAD CONNECTED note; each holds buttons that light in its own row at the right and walks one more button along it, while player 1 holds the d-pad, shoulders, triggers, sticks and a finger on the screen."},
+      {"from": 510, "to": 714, "every": 1, "name": "padtest-motion", "caption": "With nothing held PADTEST goes ON DEMAND. Then the pad alone is tilted round in a circle while it turns: the game wakes, the level bubble and the ACCEL and GYRO numbers follow, and when the pad stops sending motion it shows NO MOTION and goes ON DEMAND again."}
     ]
   },
   {
@@ -95,12 +95,12 @@
     "fps": 30,
     "frames": 860,
     "stills": [
-      {"frame": 540, "name": "bench-city", "caption": "BENCH's CITY test at 32 buildings: driving down a four-lane street between rows of buildings, with cars in both directions."}
+      {"frame": 540, "name": "bench-street", "caption": "BENCH's CITY test at 32 buildings: driving down a four-lane street between rows of buildings, with cars in both directions."}
     ],
     "clips": [
-      {"from": 315, "to": 465, "every": 2, "name": "bench-island", "caption": "BENCH's ISLAND test: the figure runs across the floating island past a tower and round towards a stone arch, the camera following behind."},
-      {"from": 502, "to": 638, "every": 2, "name": "bench-city", "caption": "BENCH's CITY test at 32 buildings: the eye drives down a four-lane street between rows of shops and towers, past cars going both ways, and over a zebra crossing at a junction."},
-      {"from": 646, "to": 838, "every": 2, "name": "bench-tests", "caption": "BENCH's other tests one after another at their default loads: FILL, triangles of 20, 100 and 400 pixels, VERT (corners only, nothing drawn), the SCENE tests' balls of triangles, SEND ROWS, SEND DOTS and TRI SPIN."}
+      {"from": 315, "to": 465, "every": 1, "name": "bench-island", "caption": "BENCH's ISLAND test: the figure runs across the floating island past a tower and round towards a stone arch, the camera following behind."},
+      {"from": 502, "to": 638, "every": 1, "name": "bench-city", "caption": "BENCH's CITY test at 32 buildings: the eye drives down a four-lane street between rows of shops and towers, past cars going both ways, and over a zebra crossing at a junction."},
+      {"from": 646, "to": 838, "every": 1, "name": "bench-tests", "caption": "BENCH's other tests one after another at their default loads: FILL, triangles of 20, 100 and 400 pixels, VERT (corners only, nothing drawn), the SCENE tests' balls of triangles, SEND ROWS, SEND DOTS and TRI SPIN."}
     ]
   }
 ]

@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
-"""pocketmedia: small PNG stills and animated GIF clips from simulator pictures.
+"""pocketmedia: small PNG stills and animated clips from simulator pictures.
 
 The simulator saves 320x240 PNG pictures (frame-00000.png, ...). This tool
 turns them into small files for the documentation:
 
     still IN.png OUT.png [--scale N]          a small PNG (palette when it can)
-    gif OUT.gif --dir D --from A --to B ...   an animated GIF89a clip
-    gif OUT.gif FILE.png FILE.png ...         the same from a list of files
+    apng OUT.png --dir D --from A --to B ...  an animated PNG (APNG) clip
+    apng OUT.png FILE.png FILE.png ...        the same from a list of files
+    gif OUT.gif ...                           an animated GIF89a clip, same options
     info FILE ...                             size, colours, frames, length
+
+APNG keeps every frame at the game's own rate (delays in whole
+milliseconds); GIF delays are whole hundredths of a second, so a GIF cannot
+play 60 frames a second.
 
 Python standard library only (no Pillow, no ffmpeg). Run it as
 "python3 -I pocketmedia.py ...".
@@ -262,7 +267,7 @@ def decode_png(data, name="picture"):
         rgb[1::3] = flat[1::4]
         rgb[2::3] = flat[2::4]
         if alpha.count(255) != n:
-            # GIF has no partial transparency: put see-through pixels on black.
+            # The clips keep no partial transparency: put see-through pixels on black.
             print(f"note: {name}: has see-through pixels, put on black", file=sys.stderr)
             for i in range(n):
                 a = alpha[i]
@@ -565,11 +570,12 @@ def _region(px, w, box):
     return out
 
 
-def frame_delays(count, every, fps):
-    """Delay in hundredths of a second for each of `count` frames, each lasting
-    every/fps seconds. Rounding errors are carried forward, so the delays add up
-    to the real length (rounded once)."""
-    step = Fraction(100 * every, fps)
+def frame_delays(count, every, fps, per_second=100):
+    """Delay for each of `count` frames, each lasting every/fps seconds, in
+    whole units of 1/per_second s (hundredths for GIF, milliseconds for APNG).
+    Rounding errors are carried forward, so the delays add up to the real
+    length (rounded once)."""
+    step = Fraction(per_second * every, fps)
     ends = [int((step * i) + Fraction(1, 2)) for i in range(count + 1)]  # round half up
     return [ends[i + 1] - ends[i] for i in range(count)]
 
@@ -868,6 +874,318 @@ def gif_summary(data, name="file"):
 
 
 # ---------------------------------------------------------------------------
+# APNG writing
+#
+# An APNG is a PNG with an acTL chunk (frame count, plays) and one fcTL chunk
+# (box, delay, dispose, blend) before each frame's data. The first frame is
+# the ordinary IDAT, so a viewer without APNG shows it as a still; the others
+# are fdAT chunks. fcTL and fdAT share one sequence number count from 0.
+#
+# Delays are written as whole milliseconds (delay_den 1000): Chrome and
+# Firefox turn delay_num/delay_den into whole milliseconds by integer
+# division, so 1/60 s would play as 16 ms, 4 % fast. 17, 16, 17, ... with the
+# rounding carried forward keeps the real length.
+
+APNG_DELAY_DEN = 1000
+# Browsers show a frame of 10 ms or less as 100 ms (as for GIF).
+_APNG_SHORTEST = 10
+_APNG_RAISED = 20
+
+
+class ApngResult:
+    def __init__(self, data, frames_in, frames_written, length_ms, notes):
+        self.data = data
+        self.frames_in = frames_in
+        self.frames_written = frames_written
+        self.length_ms = length_ms
+        self.notes = notes
+
+    def summary(self):
+        return (
+            f"frames in {self.frames_in}, frames written {self.frames_written}, "
+            f"{len(self.data)} bytes, {self.length_ms / 1000:.3f} s"
+        )
+
+
+def _deflate(raw):
+    z = zlib.compressobj(9, zlib.DEFLATED, 15, 9)
+    return z.compress(raw) + z.flush()
+
+
+def _widen(row, n, bpp):
+    """Repeat every pixel (bpp bytes) of a row n times; slice copies run in C."""
+    if n == 1:
+        return bytes(row)
+    out = bytearray(len(row) * n)
+    for k in range(n):
+        for c in range(bpp):
+            out[k * bpp + c::n * bpp] = row[c::bpp]
+    return bytes(out)
+
+
+def _rgba_bytes(pixels, see_through=None):
+    """0xRRGGBB ints -> RGBA bytes, alpha 255; pixels marked in see_through
+    become 0, 0, 0, 0."""
+    rgb = ints_to_rgb_bytes(pixels)
+    out = bytearray(4 * len(pixels))
+    out[0::4] = rgb[0::3]
+    out[1::4] = rgb[1::3]
+    out[2::4] = rgb[2::3]
+    out[3::4] = b"\xff" * len(pixels)
+    if see_through is not None:
+        for i, hide in enumerate(see_through):
+            if hide:
+                out[4 * i:4 * i + 4] = b"\0\0\0\0"
+    return out
+
+
+def encode_apng(frames, delays, scale=1, loop=0, hold_last=0, warn=None):
+    """Encode an animated PNG (APNG).
+
+    frames: a sequence of Image objects or PNG file paths (paths are read
+    twice, so a long clip never sits in memory at once).
+    delays: whole milliseconds per input frame (see frame_delays).
+    loop: 0 = for ever, N = N extra plays, None = plays once (the same
+    meanings as encode_gif).
+    hold_last: milliseconds added to the last frame.
+    warn: called with each note (defaults to printing on stderr).
+
+    Lossless: a clip with at most 255 colours gets one shared palette plus a
+    see-through index (0); more colours make an RGBA file. Frames after the
+    first hold only the box of changed pixels, written either opaque (blend
+    SOURCE) or with unchanged pixels see-through (blend OVER), whichever
+    compresses smaller. Dispose is NONE; equal frames are merged.
+    """
+    if warn is None:
+        def warn(msg):
+            print(f"note: {msg}", file=sys.stderr)
+    if len(frames) != len(delays):
+        raise MediaError("one delay is needed per frame")
+    if not frames:
+        raise MediaError("no frames to encode")
+    if any(not isinstance(d, int) or d < 0 for d in delays):
+        raise MediaError("delays must be whole milliseconds, not negative")
+    if not isinstance(hold_last, int) or hold_last < 0:
+        raise MediaError("the hold of the last frame must be whole milliseconds, not negative")
+    if scale < 1:
+        raise MediaError(f"scale must be 1 or more, not {scale}")
+    if loop is not None and not 0 <= loop < 0xFFFFFFFF:
+        raise MediaError("loop must be 0 (for ever), 1 or more, or None (plays once)")
+    notes = []
+
+    def note(msg):
+        notes.append(msg)
+        warn(msg)
+
+    def load(i):
+        f = frames[i]
+        return f if isinstance(f, Image) else read_png(f)
+
+    def label(i):
+        f = frames[i]
+        return os.path.basename(f) if isinstance(f, str) else f"frame {i}"
+
+    # Pass 1: size check and the colours of the whole clip.
+    union = set()
+    width = height = None
+    for i in range(len(frames)):
+        img = load(i)
+        if width is None:
+            width, height = img.width, img.height
+        elif (img.width, img.height) != (width, height):
+            raise MediaError(
+                f"{label(i)} is {img.width}x{img.height}, the first frame is {width}x{height}"
+            )
+        if len(union) <= 255:
+            union.update(img.pixels)
+    palette_mode = len(union) <= 255
+    W, H = width * scale, height * scale
+    bpp = 1 if palette_mode else 4
+    if palette_mode:
+        palette = sorted(union)
+        index = {c: i + 1 for i, c in enumerate(palette)}  # 0 is see-through
+
+    def rows(lines):
+        """Filter type 0 (none) on every row, each source row scale times."""
+        raw = bytearray()
+        for line in lines:
+            wide = b"\x00" + _widen(line, scale, bpp)
+            for _ in range(scale):
+                raw += wide
+        return bytes(raw)
+
+    # Pass 2: encode, working at the input size and widening rows at the
+    # end. Each entry of `blocks` is [delay, x, y, w, h, blend, zlib data].
+    blocks = []
+    prev = None  # the input frame shown last: (pixels, palette indices or None)
+    for i in range(len(frames)):
+        img = load(i)
+        delay = delays[i]
+        px = img.pixels
+        if prev is not None and px == prev[0]:
+            blocks[-1][0] += delay  # no change: the previous frame stays longer
+            continue
+        idx = bytes(map(index.__getitem__, px)) if palette_mode else None
+        if prev is None:
+            box = (0, 0, width - 1, height - 1)
+        else:
+            box = changed_box(prev[0], px, width, height)
+        x0, y0, x1, y1 = box
+        lines = []
+        for y in range(y0, y1 + 1):
+            a, b = y * width + x0, y * width + x1 + 1
+            lines.append(idx[a:b] if palette_mode else _rgba_bytes(px[a:b]))
+        best = (0, _deflate(rows(lines)))  # blend SOURCE
+        if prev is not None:
+            lines = []
+            for y in range(y0, y1 + 1):
+                a, b = y * width + x0, y * width + x1 + 1
+                if palette_mode:
+                    lines.append(bytes(0 if p == q else p
+                                       for p, q in zip(idx[a:b], prev[1][a:b])))
+                else:
+                    lines.append(_rgba_bytes(px[a:b], [p == q for p, q in
+                                                       zip(px[a:b], prev[0][a:b])]))
+            z = _deflate(rows(lines))
+            if len(z) < len(best[1]):
+                best = (1, z)  # blend OVER
+        blend, z = best
+        blocks.append([delay, x0 * scale, y0 * scale,
+                       (x1 - x0 + 1) * scale, (y1 - y0 + 1) * scale, blend, z])
+        prev = (px, idx)
+
+    blocks[-1][0] += hold_last
+    short = sum(1 for b in blocks if b[0] <= _APNG_SHORTEST)
+    if short:
+        before_ms = sum(b[0] for b in blocks)
+        for b in blocks:
+            if b[0] <= _APNG_SHORTEST:
+                b[0] = _APNG_RAISED
+        after_ms = sum(b[0] for b in blocks)
+        note(
+            f"{short} frame(s) lasted {_APNG_SHORTEST} ms or less, which browsers show as "
+            f"100 ms; raised to {_APNG_RAISED} ms, so the clip lasts {after_ms / 1000:.3f} s "
+            f"instead of {before_ms / 1000:.3f} s"
+        )
+    for b in blocks:
+        if b[0] > 0xFFFF:
+            raise MediaError(
+                f"a frame lasts {b[0] / 1000:.3f} s, more than an APNG delay in "
+                "milliseconds can hold (65.535 s)"
+            )
+
+    plays = 1 if loop is None else (0 if loop == 0 else loop + 1)
+    out = bytearray(PNG_SIGNATURE)
+    out += _png_chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 3 if palette_mode else 6, 0, 0, 0))
+    out += _png_chunk(b"acTL", struct.pack(">II", len(blocks), plays))
+    if palette_mode:
+        out += _png_chunk(b"PLTE", ints_to_rgb_bytes([0] + palette))
+        # Only entry 0 is see-through; the entries past tRNS's end are opaque.
+        out += _png_chunk(b"tRNS", b"\x00")
+    seq = 0
+    for k, (delay, x, y, w, h, blend, z) in enumerate(blocks):
+        # dispose_op 0 (NONE): the canvas stays as the frame left it
+        out += _png_chunk(b"fcTL", struct.pack(">IIIIIHHBB", seq, w, h, x, y,
+                                               delay, APNG_DELAY_DEN, 0, blend))
+        seq += 1
+        if k == 0:
+            out += _png_chunk(b"IDAT", z)
+        else:
+            out += _png_chunk(b"fdAT", struct.pack(">I", seq) + z)
+            seq += 1
+    out += _png_chunk(b"IEND", b"")
+    length = sum(b[0] for b in blocks)
+    return ApngResult(bytes(out), len(frames), len(blocks), length, notes)
+
+
+# ---------------------------------------------------------------------------
+# APNG reading (for "info"; the tests carry their own separate reader)
+
+
+def apng_summary(data, name="file"):
+    """Width, height, frame count, length (s, a Fraction), colour count and
+    plays of an APNG; None for a PNG without an acTL chunk."""
+    if data[:8] != PNG_SIGNATURE:
+        raise MediaError(f"{name}: not a PNG file (bad signature)")
+    pos = 8
+    ihdr = actl = None
+    plte = None
+    trns = b""
+    frames = []  # [fcTL fields, compressed data]
+    try:
+        while True:
+            if pos + 12 > len(data):
+                raise MediaError(f"{name}: file ends before the IEND chunk")
+            length, ctype = struct.unpack(">I4s", data[pos:pos + 8])
+            end = pos + 8 + length
+            if end + 4 > len(data):
+                raise MediaError(f"{name}: chunk {ctype!r} is cut short")
+            body = data[pos + 8:end]
+            (crc,) = struct.unpack(">I", data[end:end + 4])
+            if zlib.crc32(ctype + body) != crc:
+                raise MediaError(f"{name}: bad CRC in chunk {ctype.decode('latin-1')}")
+            pos = end + 4
+            if ctype == b"IHDR":
+                ihdr = struct.unpack(">IIBBBBB", body)
+            elif ctype == b"acTL":
+                actl = struct.unpack(">II", body)
+            elif ctype == b"PLTE":
+                plte = rgb_bytes_to_ints(body)
+            elif ctype == b"tRNS":
+                trns = body
+            elif ctype == b"fcTL":
+                frames.append([struct.unpack(">IIIIIHHBB", body), []])
+            elif ctype == b"IDAT":
+                if len(frames) == 1:  # the first frame is the default image
+                    frames[0][1].append(body)
+            elif ctype == b"fdAT":
+                if not frames:
+                    raise MediaError(f"{name}: fdAT before any fcTL")
+                frames[-1][1].append(body[4:])
+            elif ctype == b"IEND":
+                break
+    except struct.error:
+        raise MediaError(f"{name}: a chunk has the wrong size") from None
+    if actl is None:
+        return None
+    if ihdr is None:
+        raise MediaError(f"{name}: missing IHDR chunk")
+    w, h, depth, colour, _comp, _filt, interlace = ihdr
+    if depth != 8 or colour not in (3, 6) or interlace:
+        raise MediaError(f"{name}: only 8-bit palette or RGBA APNG files are read here")
+    if colour == 3 and plte is None:
+        raise MediaError(f"{name}: palette APNG without a PLTE chunk")
+    if actl[0] != len(frames):
+        raise MediaError(f"{name}: acTL says {actl[0]} frames, there are {len(frames)}")
+    length = Fraction(0)
+    colours = set()
+    for fields, parts in frames:
+        _seq, fw, fh, _x, _y, num, den, _dispose, blend = fields
+        length += Fraction(num, den or 100)  # delay_den 0 means hundredths
+        bpp = 1 if colour == 3 else 4
+        try:
+            raw = zlib.decompress(b"".join(parts))
+        except zlib.error as e:
+            raise MediaError(f"{name}: broken compressed data ({e})") from None
+        if len(raw) != fh * (fw * bpp + 1):
+            raise MediaError(f"{name}: a frame's data does not fit its box")
+        flat = _unfilter(raw, fh, fw * bpp, bpp, name)
+        if colour == 3:
+            for i in set(flat):
+                if i >= len(plte):
+                    raise MediaError(f"{name}: pixel index {i} is past the palette's end")
+                if i < len(trns) and trns[i] == 0:
+                    continue  # fully see-through: shows what was there
+                colours.add(plte[i])
+        else:
+            for i in range(0, len(flat), 4):
+                if flat[i + 3]:
+                    colours.add((flat[i] << 16) | (flat[i + 1] << 8) | flat[i + 2])
+    return {"width": w, "height": h, "frames": len(frames), "length": length,
+            "colours": len(colours), "plays": actl[1]}
+
+
+# ---------------------------------------------------------------------------
 # Command line
 
 
@@ -925,10 +1243,25 @@ def _loop(text):
     return v
 
 
+def _clip_options(c):
+    """The frame choice and timing options shared by "gif" and "apng"."""
+    c.add_argument("files", nargs="*", help="PNG files in order (instead of --dir)")
+    c.add_argument("--dir", help="folder with frame-NNNNN.png files")
+    c.add_argument("--from", dest="start", type=_not_negative, help="first frame number")
+    c.add_argument("--to", dest="stop", type=_not_negative, help="last frame number (included)")
+    c.add_argument("--every", type=_positive, default=1, help="take every K-th frame (default 1)")
+    c.add_argument("--fps", type=_positive, default=30, help="simulator frame rate (default 30)")
+    c.add_argument("--scale", type=_positive, default=1, help="whole-number scale (sharp pixels)")
+    c.add_argument("--loop", type=_loop, default=0,
+                   help="0 = for ever (default), N = N more plays, -1 = plays once")
+    c.add_argument("--hold-last", type=_not_negative, default=0, metavar="CS",
+                   help="add CS hundredths of a second to the last frame")
+
+
 def build_parser():
     p = argparse.ArgumentParser(
         prog="pocketmedia.py",
-        description="Small PNG stills and animated GIF clips from simulator pictures.",
+        description="Small PNG stills and animated APNG or GIF clips from simulator pictures.",
     )
     sub = p.add_subparsers(dest="command", required=True)
 
@@ -937,19 +1270,13 @@ def build_parser():
     s.add_argument("output")
     s.add_argument("--scale", type=_positive, default=1, help="whole-number scale (sharp pixels)")
 
+    a = sub.add_parser("apng", help="write an animated PNG (APNG) from frames, delays in whole ms")
+    a.add_argument("output", help="the clip; name it .png (web servers send .apng as text)")
+    _clip_options(a)
+
     g = sub.add_parser("gif", help="write an animated GIF from frames")
     g.add_argument("output")
-    g.add_argument("files", nargs="*", help="PNG files in order (instead of --dir)")
-    g.add_argument("--dir", help="folder with frame-NNNNN.png files")
-    g.add_argument("--from", dest="start", type=_not_negative, help="first frame number")
-    g.add_argument("--to", dest="stop", type=_not_negative, help="last frame number (included)")
-    g.add_argument("--every", type=_positive, default=1, help="take every K-th frame (default 1)")
-    g.add_argument("--fps", type=_positive, default=30, help="simulator frame rate (default 30)")
-    g.add_argument("--scale", type=_positive, default=1, help="whole-number scale (sharp pixels)")
-    g.add_argument("--loop", type=_loop, default=0,
-                   help="0 = for ever (default), N = N more plays, -1 = no loop extension")
-    g.add_argument("--hold-last", type=_not_negative, default=0, metavar="CS",
-                   help="add CS hundredths of a second to the last frame")
+    _clip_options(g)
 
     i = sub.add_parser("info", help="print size, colours, frames and length")
     i.add_argument("files", nargs="+")
@@ -963,6 +1290,12 @@ def _info(path):
     except OSError as e:
         raise MediaError(f"cannot read {path}: {e.strerror}") from None
     if data[:8] == PNG_SIGNATURE:
+        s = apng_summary(data, path)
+        if s is not None:
+            plays = {0: "loops for ever", 1: "plays once"}.get(s["plays"], f"plays {s['plays']} times")
+            return (f"{path}: APNG {s['width']}x{s['height']}, {len(data)} bytes, "
+                    f"{s['colours']} colours, {s['frames']} frames, "
+                    f"{float(s['length']):.3f} s, {plays}")
         img = decode_png(data, path)
         colour = data[25]
         return (f"{path}: PNG {img.width}x{img.height}, {_COLOUR_TYPES[colour][0]}, "
@@ -987,6 +1320,17 @@ def main(argv=None):
             kind = "palette" if data[25] == 3 else "RGB"
             print(f"{args.output}: {img.width}x{img.height}, {len(set(img.pixels))} colours, "
                   f"{kind} PNG, {len(data)} bytes")
+        elif args.command == "apng":
+            files = _frame_files(args)
+            if not args.output.lower().endswith(".png"):
+                print(f"note: {args.output}: name an APNG .png; web servers such as "
+                      "GitHub's send .apng files as text, not as a picture", file=sys.stderr)
+            delays = frame_delays(len(files), args.every, args.fps, per_second=1000)
+            loop = None if args.loop == -1 else args.loop
+            result = encode_apng(files, delays, scale=args.scale, loop=loop,
+                                 hold_last=10 * args.hold_last)
+            write_file(args.output, result.data)
+            print(result.summary())
         elif args.command == "gif":
             files = _frame_files(args)
             delays = frame_delays(len(files), args.every, args.fps)

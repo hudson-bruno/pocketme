@@ -1,6 +1,6 @@
 # CAMBER on its second track, FURNACE, at the game's own defaults (RATE
 # 60 FPS, class BRISK, mode RACE). Run with --boot off --fps 60
-# --frames 1101.
+# --frames 921.
 #
 # Home screen: one step right to the CAMBER tile; A (south) at 110 opens
 # the game. DOWN (200) to TRACK, RIGHT (230) from LAGOON to FURNACE, UP
@@ -17,121 +17,116 @@
 300 press up
 301 release up
 330 press south
-# From 500 the ship drives itself by these lines: every 4 pictures the
-# stick points at the middle of the road seen on two rows, and B (east),
-# the air brake, is pulled when the road runs far off to one side. A
-# closed-loop helper wrote these lines by looking at each picture; they
-# are plain inputs and replay the same race every time.
-# About 640 to 720: over a long blue pad. About 820 to 1000: into the
-# first tunnel through the rock, dark inside, and out again.
-500 stick left -10000 0
-532 stick left -12000 0
-536 stick left -22000 0
-536 press east
-548 stick left -20000 0
-548 release east
-552 stick left -18000 0
-556 stick left -14000 0
-564 stick left -12000 0
-568 stick left -10000 0
-580 stick left -8000 0
-596 stick left -6000 0
-600 stick left -4000 0
-604 stick left -2000 0
-612 stick left 0 0
-616 stick left 2000 0
-620 stick left 0 0
-624 stick left -4000 0
-628 stick left -26000 0
-628 press east
-636 stick left -22000 0
-636 release east
-640 stick left -24000 0
-640 press east
-644 stick left -18000 0
-644 release east
-648 stick left -20000 0
-652 stick left -16000 0
-664 stick left -14000 0
-672 stick left -10000 0
-676 stick left -12000 0
-680 stick left -6000 0
-684 stick left -4000 0
-688 stick left -2000 0
-692 stick left 0 0
-696 stick left 2000 0
-700 stick left 4000 0
-704 stick left 6000 0
-708 stick left 8000 0
-712 stick left 12000 0
-716 stick left 14000 0
-720 stick left 16000 0
-724 stick left 12000 0
-728 stick left 10000 0
-740 stick left 8000 0
-744 stick left 22000 0
-744 press east
-752 stick left 6000 0
-752 release east
-756 stick left 4000 0
-760 stick left 20000 0
-760 press east
-768 stick left 18000 0
-772 stick left 16000 0
-772 release east
-784 stick left -26000 0
-788 stick left -28000 0
-792 press east
-804 stick left -24000 0
-804 release east
-808 stick left -20000 0
-812 stick left -16000 0
+# From 500 the ship drives itself by these lines. A closed-loop helper
+# wrote them (2026-12-12, for the wider road): it ran the simulator up
+# to each 4th picture, found the road's middle on the rows ahead and
+# set the stick for the next 4 pictures, with more stick the faster
+# that middle moved; B (east), the air brake, when the road ahead lay
+# far to one side. They are plain inputs and replay the same race every
+# time. The helper never presses L or R (no carve).
+# About 560 to 700: the first bends; the ship stays 8th.
+# About 728 to 790: a boost pad (BOOST) along the right-hand wall, past
+# 300 km/h.
+# About 790 to 890: into the tunnel through the rock; in the dark the
+# ship passes two rivals (8th to 6th).
+# About 890 to 920: out into the red desert, a white rival beside it on
+# the right.
+500 stick left -26000 0
+512 stick left -21500 0
+516 stick left 28500 0
+520 stick left -32000 0
+524 stick left 9500 0
+528 stick left -13500 0
+552 stick left -32000 0
+556 stick left -20500 0
+564 stick left -15500 0
+568 stick left -25500 0
+572 stick left -15500 0
+576 stick left -12000 0
+580 stick left -11500 0
+588 stick left -32000 0
+592 stick left -31500 0
+596 stick left -24000 0
+600 stick left -18500 0
+604 stick left -20000 0
+608 stick left -20500 0
+612 stick left -17500 0
+616 stick left -20500 0
+620 stick left -15000 0
+624 stick left -18000 0
+628 stick left -13500 0
+632 stick left -13000 0
+636 stick left -11500 0
+640 stick left -17000 0
+644 stick left -19500 0
+648 stick left -6500 0
+652 stick left 32000 0
+656 stick left 31000 0
+660 stick left 32000 0
+664 stick left 21500 0
+668 stick left 4500 0
+672 stick left 32000 0
+676 stick left 19500 0
+680 stick left 21000 0
+684 stick left 32000 0
+688 stick left 21000 0
+692 stick left -2500 0
+696 stick left -16000 0
+700 stick left -7500 0
+704 stick left -6500 0
+708 stick left -7000 0
+712 stick left -10500 0
+716 stick left -14000 0
+720 stick left -14500 0
+724 stick left -6500 0
+728 stick left -9000 0
+732 stick left -15500 0
+736 stick left -28000 0
+740 stick left -13000 0
+744 stick left -9500 0
+748 stick left -19000 0
+752 stick left -26500 0
+756 stick left -23500 0
+760 stick left -22000 0
+764 stick left -25500 0
+768 stick left -13500 0
+772 stick left -28000 0
+776 stick left -22500 0
+780 stick left -20000 0
+784 stick left -25500 0
+788 stick left -16500 0
+792 stick left -26500 0
+796 stick left -19000 0
+800 stick left -16500 0
+804 stick left -19000 0
+808 stick left -14000 0
+812 stick left -19000 0
 816 stick left -14000 0
-820 stick left -12000 0
-824 stick left -10000 0
-832 stick left -8000 0
-844 stick left -6000 0
-868 stick left -4000 0
-876 stick left -6000 0
+820 stick left -6500 0
+824 stick left -21500 0
+828 stick left -11000 0
+832 stick left 2500 0
+836 stick left 21500 0
+840 stick left 11500 0
+844 stick left 22500 0
+848 stick left 28500 0
+852 stick left 32000 0
+856 stick left 31500 0
+856 press east
+860 stick left 4000 0
+860 release east
+864 stick left 32000 0
+868 press east
+876 stick left 22500 0
+880 stick left 27000 0
+884 stick left 22000 0
+884 release east
+888 stick left 13500 0
+892 stick left 26500 0
+896 stick left 11000 0
+900 stick left 26000 0
+904 stick left 1000 0
+908 stick left 15000 0
 912 stick left -4000 0
-920 stick left -2000 0
-924 stick left 2000 0
-928 stick left 4000 0
-932 stick left 6000 0
-936 stick left 10000 0
-940 stick left 12000 0
-944 stick left 16000 0
-948 stick left 20000 0
-952 stick left 22000 0
-960 stick left 20000 0
-968 stick left 18000 0
-972 stick left 16000 0
-980 stick left 14000 0
-984 stick left 28000 0
-984 press east
-992 stick left 24000 0
-996 stick left 22000 0
-996 release east
-1000 stick left 20000 0
-1004 stick left 18000 0
-1012 stick left -20000 0
-1016 stick left -26000 0
-1020 stick left -28000 0
-1020 press east
-1028 stick left -26000 0
-1032 stick left -24000 0
-1032 release east
-1040 stick left -20000 0
-1044 stick left -16000 0
-1056 stick left -14000 0
-1060 stick left -12000 0
-1076 stick left -26000 0
-1076 press east
-1080 stick left -12000 0
-1080 release east
-1084 stick left -24000 0
-1084 press east
-1088 stick left -16000 0
-1088 release east
-1092 stick left -14000 0
-1100 stick left -12000 0
+916 stick left 0 0
+920 stick left -7500 0

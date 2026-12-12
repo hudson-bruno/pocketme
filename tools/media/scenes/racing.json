@@ -5,14 +5,14 @@
     "script": "camber.script",
     "boot": "off",
     "fps": 60,
-    "frames": 1251,
+    "frames": 1796,
     "stills": [
-      {"frame": 930, "name": "camber-straight", "caption": "One second into the race, the ship runs 8th on the opening straight at 118 km/h with the rivals ahead."}
+      {"frame": 972, "name": "camber-straight", "caption": "Under two seconds into the race (0:01.7), the ship runs 8th of 8 on the opening straight at 168 km/h, with the rivals ahead and the chequered banner over the road."}
     ],
     "clips": [
-      {"from": 240, "to": 580, "every": 4, "name": "camber-title-menu", "caption": "In the title menu TRACK steps from LAGOON to FURNACE and GLACIER and round to LAGOON again, and the live scene behind the menu moves to each track in turn."},
-      {"from": 816, "to": 1008, "every": 4, "name": "camber-start", "caption": "The light counts down to GO! and the ship sets off in 8th place behind the seven rivals, out under the chequered banner."},
-      {"from": 1060, "to": 1248, "every": 4, "name": "camber-carve-lap", "caption": "R held carves the ship through a long right bend while the heat marks beside the shield light up; let go, the sling pushes it past a rival on the next straight."}
+      {"from": 240, "to": 580, "every": 1, "name": "camber-title-menu", "caption": "In the title menu TRACK steps from LAGOON to FURNACE and GLACIER and round to LAGOON again, and the live scene behind the menu moves to each track in turn."},
+      {"from": 754, "to": 1008, "every": 1, "name": "camber-start", "caption": "The count runs 2, 1, GO! and the ship sets off in 8th place behind the seven rivals, out under the chequered banner at 196 km/h."},
+      {"from": 1540, "to": 1792, "every": 1, "name": "camber-carve-lap", "caption": "In 6th place at 235 km/h, a white rival comes past (7th). The ship carves the next right bend with its heat marks filling, then lets go: the sling (x1, orange edge) lifts it from 220 to 305 km/h, past a yellow rival into 6th again."}
     ]
   },
   {
@@ -21,10 +21,10 @@
     "script": "camber-furnace.script",
     "boot": "off",
     "fps": 60,
-    "frames": 1101,
+    "frames": 921,
     "stills": [],
     "clips": [
-      {"from": 800, "to": 1010, "every": 4, "name": "camber-tunnel", "caption": "On FURNACE the road runs into a tunnel through the rock; the ship flies through the dark inside and out into the red desert again."}
+      {"from": 724, "to": 916, "every": 1, "name": "camber-tunnel", "caption": "On FURNACE a boost pad pushes the ship past 300 km/h into a tunnel through the rock; in the dark inside it passes two rivals, and it comes out into the red desert again with a white rival beside it."}
     ]
   },
   {
@@ -33,10 +33,10 @@
     "script": "camber-glacier.script",
     "boot": "off",
     "fps": 60,
-    "frames": 1441,
+    "frames": 1341,
     "stills": [],
     "clips": [
-      {"from": 1256, "to": 1432, "every": 4, "name": "camber-jump", "caption": "On GLACIER a boost pad sends the ship at the jump; it flies over the gap beside the rivals and lands in 6th place."}
+      {"from": 1216, "to": 1328, "every": 1, "name": "camber-jump", "caption": "On GLACIER a boost pad pushes the ship past 330 km/h at the jump; it flies over the gap with rivals beside it, passes two of them and lands in 3rd place."}
     ]
   },
   {
@@ -50,8 +50,8 @@
       {"frame": 840, "name": "hairpin-pack", "caption": "The kart races in the pack beside the lake and the birch trees at 104 km/h."}
     ],
     "clips": [
-      {"from": 340, "to": 680, "every": 4, "name": "hairpin-start", "caption": "The start light counts down to GO and the kart sets off from 5th place on the RESERVOIR course, under the start banner and up the straight after the pack."},
-      {"from": 1490, "to": 1808, "every": 6, "name": "hairpin-left-bend", "caption": "A left bend in 1st place on lap 1: the kart brakes on the straight before it, takes the bend past the chevron boards and comes out on the straight after it."}
+      {"from": 340, "to": 680, "every": 1, "name": "hairpin-start", "caption": "The start light counts down to GO and the kart sets off from 5th place on the RESERVOIR course, under the start banner and up the straight after the pack."},
+      {"from": 1490, "to": 1808, "every": 1, "name": "hairpin-left-bend", "caption": "A left bend in 1st place on lap 1: the kart brakes on the straight before it, takes the bend past the chevron boards and comes out on the straight after it."}
     ]
   },
   {
@@ -63,7 +63,7 @@
     "frames": 2002,
     "stills": [],
     "clips": [
-      {"from": 1200, "to": 1518, "every": 6, "name": "hairpin-summit", "caption": "On the SUMMIT course the kart brakes for a right hairpin marked with chevron boards in the snow, turns round it and drives on through the pines."}
+      {"from": 1200, "to": 1518, "every": 1, "name": "hairpin-summit", "caption": "On the SUMMIT course the kart brakes for a right hairpin marked with chevron boards in the snow, turns round it and drives on through the pines."}
     ]
   },
   {
@@ -77,9 +77,9 @@
       {"frame": 916, "name": "kestrel-gate", "caption": "The craft lines up with gate 2 of mission 1, with loose rocks around it."}
     ],
     "clips": [
-      {"from": 808, "to": 1144, "every": 4, "name": "kestrel-gate-run", "caption": "The craft flies through gate 2 of mission 1 and on towards gate 3 among the rocks."},
-      {"from": 2280, "to": 2500, "every": 4, "name": "kestrel-rock-hit", "caption": "A loose rock strikes the craft (HULL HIT) and the hull drops from 3 to 2; the craft flies on through gate 7 of mission 1."},
-      {"from": 2880, "to": 3180, "every": 4, "name": "kestrel-docking", "caption": "The craft flies into the gold dock gate at the end of mission 1, and the CARGO DELIVERED card shows the gates, time cells, hull, time left and score."}
+      {"from": 808, "to": 1144, "every": 1, "name": "kestrel-gate-run", "caption": "The craft flies through gate 2 of mission 1 and on towards gate 3 among the rocks."},
+      {"from": 2280, "to": 2500, "every": 1, "name": "kestrel-rock-hit", "caption": "A loose rock strikes the craft (HULL HIT) and the hull drops from 3 to 2; the craft flies on through gate 7 of mission 1."},
+      {"from": 2880, "to": 3180, "every": 1, "name": "kestrel-docking", "caption": "The craft flies into the gold dock gate at the end of mission 1, and the CARGO DELIVERED card shows the gates, time cells, hull, time left and score."}
     ]
   },
   {
@@ -93,8 +93,8 @@
       {"frame": 536, "name": "drive3d-bend", "caption": "The car slides through the right bend after the ford at 56 km/h, throwing up dust from the gravel."}
     ],
     "clips": [
-      {"from": 330, "to": 478, "every": 2, "name": "drive3d-crest-ford", "caption": "Full throttle on gravel: over the crest, down the drop towards the river and through the ford, the wheels pushing the water aside."},
-      {"from": 478, "to": 566, "every": 2, "name": "drive3d-bend-slide", "caption": "Out of the ford into the right bend: the car slides sideways on the gravel and throws up dust."}
+      {"from": 330, "to": 478, "every": 1, "name": "drive3d-crest-ford", "caption": "Full throttle on gravel: over the crest, down the drop towards the river and through the ford, the wheels pushing the water aside."},
+      {"from": 478, "to": 566, "every": 1, "name": "drive3d-bend-slide", "caption": "Out of the ford into the right bend: the car slides sideways on the gravel and throws up dust."}
     ]
   },
   {
@@ -106,7 +106,7 @@
     "frames": 561,
     "stills": [],
     "clips": [
-      {"from": 140, "to": 320, "every": 2, "name": "drive3d-max-start", "caption": "The start of the run at MAX, the highest detail level: the car pulls away up the gravel road throwing dust, with the hills and trees drawn far ahead."}
+      {"from": 140, "to": 320, "every": 1, "name": "drive3d-max-start", "caption": "The start of the run at MAX, the highest detail level: the car pulls away up the gravel road throwing dust, with the hills and trees drawn far ahead."}
     ]
   }
 ]

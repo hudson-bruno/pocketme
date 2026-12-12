@@ -136,8 +136,8 @@ there were the day before. The 80 KB slot left 28,096 (2026-11-28), 19,604 after
 More: [games/camber/README.md](../games/camber/README.md)
 
 <p align="center">
-  <img src="media/camber-carve-lap.gif" width="320" alt="R held carves the ship through a long right bend while the heat marks beside the shield light up; let go, the sling pushes it past a rival on the next straight."><br>
-  <em>R held carves the ship through a long right bend while the heat marks beside the shield light up; let go, the sling pushes it past a rival on the next straight.</em>
+  <img src="media/camber-carve-lap.png" width="320" alt="In 6th place at 235 km/h, a white rival comes past (7th). The ship carves the next right bend with its heat marks filling, then lets go: the sling (x1, orange edge) lifts it from 220 to 305 km/h, past a yellow rival into 6th again."><br>
+  <em>In 6th place at 235 km/h, a white rival comes past (7th). The ship carves the next right bend with its heat marks filling, then lets go: the sling (x1, orange edge) lifts it from 220 to 305 km/h, past a yellow rival into 6th again.</em>
 </p>
 
 ## MERCATOR
@@ -211,7 +211,7 @@ those numbers are kept outside the repository.
 More: [games/mercator/README.md](../games/mercator/README.md)
 
 <p align="center">
-  <img src="media/mercator-walk.gif" width="320" alt="The pilot walks across the landing site back to the ship."><br>
+  <img src="media/mercator-walk.png" width="320" alt="The pilot walks across the landing site back to the ship."><br>
   <em>The pilot walks across the landing site back to the ship.</em>
 </p>
 
@@ -258,7 +258,7 @@ before that. CAMBER's README quotes KESTREL's board steps as 6.1, 7.0 and
 More: [games/kestrel/README.md](../games/kestrel/README.md)
 
 <p align="center">
-  <img src="media/kestrel-gate-run.gif" width="320" alt="The craft flies through gate 2 of mission 1 and on towards gate 3 among the rocks."><br>
+  <img src="media/kestrel-gate-run.png" width="320" alt="The craft flies through gate 2 of mission 1 and on towards gate 3 among the rocks."><br>
   <em>The craft flies through gate 2 of mission 1 and on towards gate 3 among the rocks.</em>
 </p>
 
@@ -303,7 +303,7 @@ the second largest of the set, after BENCH.
 More: [games/lantern/README.md](../games/lantern/README.md)
 
 <p align="center">
-  <img src="media/lantern-walk.gif" width="320" alt="A walk through lamplit tunnels: a crystal is picked up, then a wooden door slides open and the way goes on through it."><br>
+  <img src="media/lantern-walk.png" width="320" alt="A walk through lamplit tunnels: a crystal is picked up, then a wooden door slides open and the way goes on through it."><br>
   <em>A walk through lamplit tunnels: a crystal is picked up, then a wooden door slides open and the way goes on through it.</em>
 </p>
 
@@ -348,7 +348,7 @@ HIGH and MAX with the ford's spray have not been timed on the board.
 More: [games/drive3d/README.md](../games/drive3d/README.md)
 
 <p align="center">
-  <img src="media/drive3d-crest-ford.gif" width="320" alt="Full throttle on gravel: over the crest, down the drop towards the river and through the ford, the wheels pushing the water aside."><br>
+  <img src="media/drive3d-crest-ford.png" width="320" alt="Full throttle on gravel: over the crest, down the drop towards the river and through the ford, the wheels pushing the water aside."><br>
   <em>Full throttle on gravel: over the crest, down the drop towards the river and through the ford, the wheels pushing the water aside.</em>
 </p>
 
@@ -400,7 +400,7 @@ MACHINES, SAIL and STONE were not.
 More: [games/proto3d/README.md](../games/proto3d/README.md)
 
 <p align="center">
-  <img src="media/proto3d-island-run.gif" width="320" alt="ISLAND: the hero runs and jumps across the island and onto a floating islet, taking three of the six pickups; the camera follows."><br>
+  <img src="media/proto3d-island-run.png" width="320" alt="ISLAND: the hero runs and jumps across the island and onto a floating islet, taking three of the six pickups; the camera follows."><br>
   <em>ISLAND: the hero runs and jumps across the island and onto a floating islet, taking three of the six pickups; the camera follows.</em>
 </p>
 
@@ -439,7 +439,7 @@ behind the choice of two cores; the firmware README has the table.
 More: [games/hairpin/README.md](../games/hairpin/README.md)
 
 <p align="center">
-  <img src="media/hairpin-left-bend.gif" width="320" alt="A left bend in 1st place on lap 1: the kart brakes on the straight before it, takes the bend past the chevron boards and comes out on the straight after it."><br>
+  <img src="media/hairpin-left-bend.png" width="320" alt="A left bend in 1st place on lap 1: the kart brakes on the straight before it, takes the bend past the chevron boards and comes out on the straight after it."><br>
   <em>A left bend in 1st place on lap 1: the kart brakes on the straight before it, takes the bend past the chevron boards and comes out on the straight after it.</em>
 </p>
 
@@ -474,7 +474,7 @@ been measured; the wide rooms and SMOOTH have not.
 More: [games/rooftop/README.md](../games/rooftop/README.md)
 
 <p align="center">
-  <img src="media/rooftop-rooms.gif" width="320" alt="Rooms 4 (DASH) and 5 (UPDRAFT) played through: the courier runs, jumps, dashes and rides an updraft between roofs to each room&#x27;s door."><br>
+  <img src="media/rooftop-rooms.png" width="320" alt="Rooms 4 (DASH) and 5 (UPDRAFT) played through: the courier runs, jumps, dashes and rides an updraft between roofs to each room&#x27;s door."><br>
   <em>Rooms 4 (DASH) and 5 (UPDRAFT) played through: the courier runs, jumps, dashes and rides an updraft between roofs to each room's door.</em>
 </p>
 
@@ -512,7 +512,7 @@ been measured; FOLLOW has not.
 More: [games/lander/README.md](../games/lander/README.md)
 
 <p align="center">
-  <img src="media/lander-landing.gif" width="320" alt="The craft lowers itself onto the X1 pad with a short burn and then a low steady one, and touches down softly: LANDED, SOFT TOUCH +25, 158 points."><br>
+  <img src="media/lander-landing.png" width="320" alt="The craft lowers itself onto the X1 pad with a short burn and then a low steady one, and touches down softly: LANDED, SOFT TOUCH +25, 158 points."><br>
   <em>The craft lowers itself onto the X1 pad with a short burn and then a low steady one, and touches down softly: LANDED, SOFT TOUCH +25, 158 points.</em>
 </p>
 
@@ -548,7 +548,7 @@ measured; four players and the WILD table have not.
 More: [games/skimmer/README.md](../games/skimmer/README.md)
 
 <p align="center">
-  <img src="media/skimmer-goal-run.gif" width="320" alt="Coral serves, the puck goes back and forth between four mallets, and teal scores."><br>
+  <img src="media/skimmer-goal-run.png" width="320" alt="Coral serves, the puck goes back and forth between four mallets, and teal scores."><br>
   <em>Coral serves, the puck goes back and forth between four mallets, and teal scores.</em>
 </p>
 
@@ -583,7 +583,7 @@ judged. The frame rate was measured on the board (the table below).
 More: [games/tundra/README.md](../games/tundra/README.md)
 
 <p align="center">
-  <img src="media/tundra-goal-run.gif" width="320" alt="A BLUE skater carries the puck over centre ice to the AMBER net, BLUE scores after a scramble in front of it (0 to 1), and the players line up for the next face-off."><br>
+  <img src="media/tundra-goal-run.png" width="320" alt="A BLUE skater carries the puck over centre ice to the AMBER net, BLUE scores after a scramble in front of it (0 to 1), and the players line up for the next face-off."><br>
   <em>A BLUE skater carries the puck over centre ice to the AMBER net, BLUE scores after a scramble in front of it (0 to 1), and the players line up for the next face-off.</em>
 </p>
 
@@ -617,7 +617,7 @@ smallest code of the set.
 More: [games/stardust/README.md](../games/stardust/README.md)
 
 <p align="center">
-  <img src="media/stardust-catches.gif" width="320" alt="The comet follows a touch from star to star across the sky."><br>
+  <img src="media/stardust-catches.png" width="320" alt="The comet follows a touch from star to star across the sky."><br>
   <em>The comet follows a touch from star to star across the sky.</em>
 </p>
 
@@ -654,7 +654,7 @@ board can.
 More: [games/bench/README.md](../games/bench/README.md)
 
 <p align="center">
-  <img src="media/bench-island.gif" width="320" alt="BENCH&#x27;s ISLAND test: the figure runs across the floating island past a tower and round towards a stone arch, the camera following behind."><br>
+  <img src="media/bench-island.png" width="320" alt="BENCH&#x27;s ISLAND test: the figure runs across the floating island past a tower and round towards a stone arch, the camera following behind."><br>
   <em>BENCH's ISLAND test: the figure runs across the floating island past a tower and round towards a stone arch, the camera following behind.</em>
 </p>
 
@@ -686,7 +686,7 @@ picture rate was not measured, since it draws only on change.
 More: [games/padtest/README.md](../games/padtest/README.md)
 
 <p align="center">
-  <img src="media/padtest-inputs.gif" width="320" alt="PADTEST following player 1&#x27;s pad: both sticks turn in circles, the triggers rise and fall, the buttons light one after another, a finger drags across the screen and the level bubble follows the tilt."><br>
+  <img src="media/padtest-inputs.png" width="320" alt="PADTEST following player 1&#x27;s pad: both sticks turn in circles, the triggers rise and fall, the buttons light one after another, a finger drags across the screen and the level bubble follows the tilt."><br>
   <em>PADTEST following player 1's pad: both sticks turn in circles, the triggers rise and fall, the buttons light one after another, a finger drags across the screen and the level bubble follows the tilt.</em>
 </p>
 

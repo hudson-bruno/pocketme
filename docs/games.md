@@ -232,8 +232,8 @@ Detail levels belong to the games: KESTREL, CAMBER and MERCATOR offer
 LOW, MID and HIGH, and PROTO3D and DRIVE3D add MAX. MAX is sized for
 an average of 24 pictures a second, 41.67 ms each ([decisions](decisions.md#30-pictures-a-second-is-the-target)).
 <p align="center">
-  <img src="media/camber-carve-lap.gif" width="320" alt="R held carves the ship through a long right bend while the heat marks light up; let go, the sling pushes it past a rival on the next straight. Recorded before 2026-12-12, so the shield bar still shows beside them."><br>
-  <em>R held carves the ship through a long right bend while the heat marks light up; let go, the sling pushes it past a rival on the next straight (recorded before 2026-12-12: the shield bar beside them is gone since).</em>
+  <img src="media/camber-carve-lap.png" width="320" alt="In 6th place at 235 km/h, a white rival comes past (7th). The ship carves the next right bend with its heat marks filling, then lets go: the sling (x1, orange edge) lifts it from 220 to 305 km/h, past a yellow rival into 6th again."><br>
+  <em>In 6th place at 235 km/h, a white rival comes past (7th). The ship carves the next right bend with its heat marks filling, then lets go: the sling (x1, orange edge) lifts it from 220 to 305 km/h, past a yellow rival into 6th again.</em>
 </p>
 
 ## Memory: two fixed slots
@@ -302,7 +302,7 @@ digits and `_`. `INFO.TXT` is copied byte for byte; `ART.BIN` is made
 from `art.txt` by [`games/art/make_art.py`](../games/art/make_art.py)
 ([format](../games/README.md#the-tile-picture-arttxt-and-artbin)).
 <p align="center">
-  <img src="media/home-row.gif" width="320" alt="The d-pad moves the choice along the home screen&#x27;s row of tiles from BENCH to TUNDRA, resting on KESTREL and MERCATOR."><br>
+  <img src="media/home-row.png" width="320" alt="The d-pad moves the choice along the home screen&#x27;s row of tiles from BENCH to TUNDRA, resting on KESTREL and MERCATOR."><br>
   <em>The d-pad moves the choice along the home screen's row of tiles from BENCH to TUNDRA, resting on KESTREL and MERCATOR.</em>
 </p>
 
@@ -573,7 +573,7 @@ but CAMBER have overflow checks on.
 MERCATOR's flash part: 81,068 of 81,920 bytes of code and 25,732 of
 32,768 bytes of constants.
 <p align="center">
-  <img src="media/mercator-flight.gif" width="320" alt="Flying in toward the station past a departing hauler and a passing warden, until the tow lane takes over."><br>
+  <img src="media/mercator-flight.png" width="320" alt="Flying in toward the station past a departing hauler and a passing warden, until the tow lane takes over."><br>
   <em>Flying in toward the station past a departing hauler and a passing warden, until the tow lane takes over.</em>
 </p>
 

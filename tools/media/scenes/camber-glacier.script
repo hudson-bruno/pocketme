@@ -1,6 +1,6 @@
 # CAMBER on its third track, GLACIER, at the game's own defaults (RATE
 # 60 FPS, class BRISK, mode RACE). Run with --boot off --fps 60
-# --frames 1441.
+# --frames 1341.
 #
 # Home screen: one step right to the CAMBER tile; A (south) at 110 opens
 # the game. DOWN (200) to TRACK, RIGHT twice (230, 260) from LAGOON
@@ -20,119 +20,207 @@
 300 press up
 301 release up
 330 press south
-# From 500 the ship drives itself by these lines: every 4 pictures the
-# stick points at the middle of the road seen on two rows, and B (east),
-# the air brake, is pulled when the road runs far off to one side. A
-# closed-loop helper wrote these lines by looking at each picture; they
-# are plain inputs and replay the same race every time.
-# About 800 to 960: the ship catches the pack and moves up among the
-# rivals. About 1288: a boost pad; about 1330 to 1348 the ship flies
-# over the jump's gap beside the rivals and lands in 6th place.
-500 stick left -2000 0
-512 stick left 16000 0
-512 press east
-524 release east
-544 press east
-548 stick left 14000 0
-548 release east
-556 press east
-560 release east
-564 stick left 12000 0
-572 stick left 8000 0
-576 stick left 10000 0
+# From 500 the ship drives itself by these lines. A closed-loop helper
+# wrote them (2026-12-12, for the wider road): it ran the simulator up
+# to each 4th picture, found the road's middle on the rows ahead and
+# set the stick for the next 4 pictures, with more stick the faster
+# that middle moved; B (east), the air brake, when the road ahead lay
+# far to one side. From 1180 to 1240 it aimed a little left of the
+# middle, so that the ship takes the boost pad. They are plain inputs
+# and replay the same race every time. The helper never presses L or R
+# (no carve).
+# About 900 to 960: over a crest among the pack, 8th to 5th.
+# About 1234: the boost pad (BOOST), up to about 335 km/h.
+# About 1276 to 1324: the jump; the ship flies over the gap with rivals
+# beside it, passes two (5th to 3rd) and lands.
+500 stick left 32000 0
+500 press east
+512 stick left 29000 0
+516 stick left 32000 0
+520 stick left 19500 0
+524 stick left 28000 0
+528 stick left 32000 0
+536 stick left 7500 0
+536 release east
+540 stick left 20000 0
+544 stick left 19500 0
+548 stick left 32000 0
+552 stick left 3000 0
+556 stick left 13500 0
+560 stick left 12500 0
+564 stick left 11000 0
+568 stick left 14000 0
+572 stick left 7500 0
+576 stick left 10500 0
+580 stick left 1500 0
+584 stick left 3500 0
+588 stick left 16000 0
 592 stick left 12000 0
-596 stick left 14000 0
-600 stick left 16000 0
-600 press east
-604 stick left 22000 0
-608 stick left 6000 0
-608 release east
-612 stick left 20000 0
-612 press east
-616 stick left 18000 0
-620 release east
-628 stick left 16000 0
-640 stick left 14000 0
-648 stick left 12000 0
-656 stick left 10000 0
-664 stick left 8000 0
-692 stick left 6000 0
-744 stick left 4000 0
-784 stick left 2000 0
-808 stick left 0 0
-828 stick left -2000 0
-836 stick left -4000 0
-848 stick left -6000 0
-852 stick left -8000 0
-856 stick left -4000 0
-892 stick left -2000 0
+596 stick left 10000 0
+600 stick left 9000 0
+604 stick left 11000 0
+608 stick left 14000 0
+612 stick left 15000 0
+616 stick left 16000 0
+620 stick left 17000 0
+624 stick left 25500 0
+628 stick left 32000 0
+632 press east
+640 stick left -1500 0
+640 release east
+644 stick left -32000 0
+648 stick left -20000 0
+652 stick left -15500 0
+656 stick left -14000 0
+660 stick left -9500 0
+664 stick left -7000 0
+668 stick left 3000 0
+672 stick left -3500 0
+676 stick left -3000 0
+680 stick left -2500 0
+684 stick left -3000 0
+692 stick left -2000 0
+696 stick left -2500 0
+700 stick left -2000 0
+704 stick left 500 0
+708 stick left -500 0
+712 stick left -1000 0
+716 stick left -500 0
+720 stick left 500 0
+724 stick left 0 0
+736 stick left 500 0
+740 stick left 1000 0
+748 stick left 1500 0
+752 stick left 1000 0
+756 stick left 1500 0
+760 stick left 2500 0
+764 stick left 2000 0
+768 stick left 3500 0
+772 stick left 2500 0
+776 stick left 4000 0
+780 stick left 3500 0
+784 stick left 4500 0
+788 stick left 6000 0
+792 stick left -3000 0
+796 stick left 11500 0
+800 stick left 10000 0
+804 stick left 8000 0
+808 stick left 7500 0
+812 stick left 14000 0
+816 stick left 8500 0
+824 stick left 8000 0
+828 stick left 4000 0
+832 stick left 9000 0
+836 stick left 6000 0
+840 stick left 12500 0
+844 stick left 13500 0
+848 stick left 9000 0
+852 stick left 1000 0
+860 stick left 12000 0
+864 stick left 4000 0
+868 stick left 2000 0
+872 stick left -6000 0
+876 stick left 1000 0
+880 stick left 3000 0
+884 stick left -3500 0
+892 stick left -4500 0
 896 stick left -6000 0
-904 stick left -2000 0
-908 stick left -6000 0
-912 stick left -2000 0
-920 stick left -4000 0
-940 stick left -2000 0
-980 stick left 0 0
-1008 stick left 2000 0
-1016 stick left 0 0
-1020 stick left 4000 0
-1024 stick left 0 0
-1028 stick left -2000 0
-1064 stick left 0 0
-1068 stick left 4000 0
-1072 stick left 8000 0
-1076 stick left 10000 0
-1080 stick left 14000 0
-1084 stick left 18000 0
-1088 stick left 20000 0
-1088 press east
-1092 stick left 22000 0
-1096 stick left 24000 0
-1100 stick left 26000 0
-1100 release east
-1104 stick left 24000 0
-1108 stick left 26000 0
-1120 press east
-1128 stick left 24000 0
-1132 stick left 22000 0
-1132 release east
-1136 stick left 18000 0
-1140 stick left 14000 0
-1144 stick left 12000 0
-1148 stick left 10000 0
-1152 stick left 8000 0
-1160 stick left 6000 0
-1164 stick left 4000 0
-1200 stick left 6000 0
-1216 stick left 8000 0
-1228 stick left 10000 0
-1240 stick left 12000 0
-1248 stick left 10000 0
-1252 stick left 8000 0
-1256 stick left 6000 0
-1260 stick left 4000 0
-1272 stick left 0 0
-1276 stick left 2000 0
-1280 stick left 0 0
-1288 stick left -2000 0
-1296 stick left -4000 0
-1304 stick left -6000 0
-1308 stick left -8000 0
-1316 stick left -10000 0
-1320 stick left -14000 0
-1324 stick left -4000 0
-1328 stick left -6000 0
-1332 stick left -2000 0
-1336 stick left -6000 0
-1356 stick left -4000 0
-1392 stick left -2000 0
-1396 stick left 0 0
-1400 stick left 2000 0
-1404 stick left 4000 0
-1408 stick left 6000 0
-1412 stick left 10000 0
-1420 stick left 16000 0
-1424 stick left 18000 0
-1428 stick left 20000 0
-1432 stick left 24000 0
-1432 press east
+904 stick left 20500 0
+908 stick left -23500 0
+912 stick left -8000 0
+916 stick left -7500 0
+920 stick left -8000 0
+932 stick left -4500 0
+936 stick left -9000 0
+940 stick left -8500 0
+944 stick left -9500 0
+948 stick left -9000 0
+952 stick left -7500 0
+956 stick left -8500 0
+964 stick left -7000 0
+968 stick left -9500 0
+972 stick left -2000 0
+976 stick left -10500 0
+980 stick left -4000 0
+984 stick left -5500 0
+988 stick left -9000 0
+996 stick left 3000 0
+1000 stick left -2500 0
+1004 stick left 7500 0
+1008 stick left -14500 0
+1012 stick left 4000 0
+1016 stick left -14000 0
+1020 stick left 3500 0
+1024 stick left 17500 0
+1028 stick left 17000 0
+1032 stick left -14500 0
+1036 stick left 10500 0
+1040 stick left 27500 0
+1044 stick left 29000 0
+1048 stick left 32000 0
+1052 stick left 31500 0
+1056 stick left 24000 0
+1060 stick left 32000 0
+1060 press east
+1064 stick left 22500 0
+1068 stick left 17500 0
+1068 release east
+1072 stick left 22000 0
+1076 stick left 19500 0
+1080 stick left 18000 0
+1084 stick left 17500 0
+1088 stick left 32000 0
+1092 stick left 20500 0
+1096 stick left 18500 0
+1100 stick left 16000 0
+1104 stick left 12500 0
+1108 stick left 11500 0
+1112 stick left 9000 0
+1116 stick left 8500 0
+1120 stick left 5500 0
+1128 stick left 3500 0
+1136 stick left 2500 0
+1140 stick left 1500 0
+1144 stick left 2500 0
+1148 stick left -2000 0
+1152 stick left 3500 0
+1156 stick left 5000 0
+1160 stick left 7500 0
+1164 stick left 3500 0
+1168 stick left 8500 0
+1172 stick left 12500 0
+1176 stick left 7000 0
+1180 stick left 6000 0
+1184 stick left 10000 0
+1192 stick left 5500 0
+1196 stick left 9000 0
+1200 stick left 3000 0
+1204 stick left 0 0
+1208 stick left -4500 0
+1212 stick left -5500 0
+1216 stick left -4000 0
+1220 stick left -2500 0
+1224 stick left -2000 0
+1232 stick left -1000 0
+1236 stick left -1500 0
+1240 stick left 11000 0
+1244 stick left 4500 0
+1252 stick left 5500 0
+1256 stick left 4500 0
+1260 stick left 1500 0
+1264 stick left -1000 0
+1268 stick left 0 0
+1272 stick left 2500 0
+1276 stick left 5500 0
+1280 stick left 3000 0
+1288 stick left 13500 0
+1292 stick left 13000 0
+1296 stick left 14000 0
+1300 stick left 17500 0
+1304 stick left 500 0
+1308 stick left 14500 0
+1312 stick left 15000 0
+1324 stick left 14000 0
+1328 stick left 12500 0
+1332 stick left 32000 0
+1332 press east

@@ -11,15 +11,15 @@
   <meta property="og:url" content="https://hudson-bruno.github.io/pocketme/">
   <meta property="og:title" content="POCKETME // 60 FPS 3D Console on ESP32 CYD">
   <meta property="og:description" content="Bare-metal Rust game console for the Cheap Yellow Display: 14 built-in programs, 60 FPS 3D, on-console Bluetooth gamepad pairing, and 1-click browser install.">
-  <meta property="og:image" content="https://hudson-bruno.github.io/pocketme/media/camber-carve-lap.gif">
-  <meta property="og:image:type" content="image/gif">
+  <meta property="og:image" content="https://hudson-bruno.github.io/pocketme/media/camber-straight.png">
+  <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="640">
   <meta property="og:image:height" content="480">
   <meta property="og:image:alt" content="CAMBER 3D hover-ship racing running on PocketMe">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="POCKETME // 60 FPS 3D Console on ESP32 CYD">
   <meta name="twitter:description" content="Bare-metal Rust 60 FPS 3D console for ESP32 CYD with 14 built-in programs, Bluetooth gamepad pairing, and 1-click browser install.">
-  <meta name="twitter:image" content="https://hudson-bruno.github.io/pocketme/media/camber-carve-lap.gif">
+  <meta name="twitter:image" content="https://hudson-bruno.github.io/pocketme/media/camber-straight.png">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect x='2' y='0' width='12' height='1' fill='%23f4f1e4'/%3E%3Crect x='1' y='1' width='1' height='13' fill='%23f4f1e4'/%3E%3Crect x='14' y='1' width='1' height='13' fill='%23f4f1e4'/%3E%3Crect x='2' y='14' width='12' height='1' fill='%23f4f1e4'/%3E%3Crect x='2' y='1' width='12' height='13' fill='%237b93b8'/%3E%3Crect x='3' y='2' width='10' height='6' fill='%230b0f1a'/%3E%3Crect x='4' y='3' width='8' height='4' fill='%23f7d154'/%3E%3Crect x='3' y='9' width='1' height='1' fill='%230b0f1a'/%3E%3Crect x='2' y='10' width='3' height='1' fill='%230b0f1a'/%3E%3Crect x='3' y='11' width='1' height='1' fill='%230b0f1a'/%3E%3Crect x='11' y='10' width='1' height='1' fill='%23e2714a'/%3E%3Crect x='10' y='11' width='1' height='1' fill='%235fb04f'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1910,7 +1910,7 @@
               <img
                 id="hero-lcd-img"
                 class="px-art"
-                src="media/camber-carve-lap.gif"
+                src="media/camber-carve-lap.png"
                 alt="CAMBER hover racing running on PocketMe">
               <div class="lcd-scanlines" aria-hidden="true"></div>
             </div>
@@ -2041,14 +2041,14 @@
                 <img
                   id="camber-stage-img"
                   class="px-art"
-                  src="media/camber-carve-lap.gif"
+                  src="media/camber-carve-lap.png"
                   alt="CAMBER hover ship carving a corner">
               </div>
               <div class="opt-strip">
                 <span class="lbl" data-i18n="clip_lbl">CLIP</span>
                 <div class="opt-choices">
-                  <button type="button" class="opt-btn active" data-target="camber-stage-img" data-src="media/camber-carve-lap.gif" data-group="camber" data-i18n="camber_clip_1">CARVE LAP</button>
-                  <button type="button" class="opt-btn" data-target="camber-stage-img" data-src="media/camber-jump.gif" data-group="camber" data-i18n="camber_clip_2">GLACIER JUMP</button>
+                  <button type="button" class="opt-btn active" data-target="camber-stage-img" data-src="media/camber-carve-lap.png" data-group="camber" data-i18n="camber_clip_1">CARVE LAP</button>
+                  <button type="button" class="opt-btn" data-target="camber-stage-img" data-src="media/camber-jump.png" data-group="camber" data-i18n="camber_clip_2">GLACIER JUMP</button>
                 </div>
               </div>
             </div>
@@ -2058,7 +2058,7 @@
                 <h3 data-i18n="camber_h3">HOVER-SHIP RACING</h3>
                 <p data-i18n="camber_p">
                   Eight ships tearing across Lagoon, Furnace, and Glacier tracks with banked bends,
-                  rock tunnels, boost-pad jumps, and shield heat slinging. Defaults to HIGH detail
+                  rock tunnels, boost-pad jumps, and carve-and-sling boosts. Defaults to HIGH detail
                   and 60 FPS target.
                 </p>
               </div>
@@ -2094,15 +2094,15 @@
                 <img
                   id="mercator-stage-img"
                   class="px-art"
-                  src="media/mercator-fight.gif"
+                  src="media/mercator-fight.png"
                   alt="MERCATOR dogfight against raider pack">
               </div>
               <div class="opt-strip">
                 <span class="lbl" data-i18n="clip_lbl">CLIP</span>
                 <div class="opt-choices">
-                  <button type="button" class="opt-btn active" data-target="mercator-stage-img" data-src="media/mercator-fight.gif" data-group="mercator" data-i18n="mercator_clip_1">FIGHT</button>
-                  <button type="button" class="opt-btn" data-target="mercator-stage-img" data-src="media/mercator-entry.gif" data-group="mercator" data-i18n="mercator_clip_2">ENTRY</button>
-                  <button type="button" class="opt-btn" data-target="mercator-stage-img" data-src="media/mercator-landing.gif" data-group="mercator" data-i18n="mercator_clip_3">LANDING</button>
+                  <button type="button" class="opt-btn active" data-target="mercator-stage-img" data-src="media/mercator-fight.png" data-group="mercator" data-i18n="mercator_clip_1">FIGHT</button>
+                  <button type="button" class="opt-btn" data-target="mercator-stage-img" data-src="media/mercator-entry.png" data-group="mercator" data-i18n="mercator_clip_2">ENTRY</button>
+                  <button type="button" class="opt-btn" data-target="mercator-stage-img" data-src="media/mercator-landing.png" data-group="mercator" data-i18n="mercator_clip_3">LANDING</button>
                 </div>
               </div>
             </div>
@@ -2155,7 +2155,7 @@
       <div class="rom-grid" id="rom-grid"></div>
 
       <p class="sim-footnote" data-i18n="sim_footnote">
-        * Capture note: every GIF is rendered pixel-for-pixel by the PocketMe simulator executing
+        * Capture note: every clip is rendered pixel-for-pixel by the PocketMe simulator executing
         the same Rust console and game crates; FPS numbers were measured on the real CYD hardware.
       </p>
     </section>
@@ -2425,7 +2425,7 @@
         <span class="win-fps" id="modal-fps">59.7 FPS</span>
       </div>
       <div class="modal-screen">
-        <img id="modal-img" class="px-art" src="media/camber-carve-lap.gif" alt="">
+        <img id="modal-img" class="px-art" src="media/camber-carve-lap.png" alt="">
       </div>
       <div class="modal-copy">
         <h3 id="modal-title">CAMBER</h3>
@@ -2698,7 +2698,7 @@
           camber_clip_1: "CARVE LAP",
           camber_clip_2: "GLACIER JUMP",
           camber_h3: "HOVER-SHIP RACING",
-          camber_p: "Eight ships tearing across Lagoon, Furnace, and Glacier tracks with banked bends, rock tunnels, boost-pad jumps, and shield heat slinging. Defaults to HIGH detail and 60 FPS target.",
+          camber_p: "Eight ships tearing across Lagoon, Furnace, and Glacier tracks with banked bends, rock tunnels, boost-pad jumps, and carve-and-sling boosts. Defaults to HIGH detail and 60 FPS target.",
           camber_k1: "RIVALS",
           camber_v1: "7 AI SHIPS (CATCH-UP)",
           camber_k2: "TRACKS",
@@ -2731,7 +2731,7 @@
           cat_3d: "3D",
           cat_arcade: "ARCADE",
           cat_os: "OS & TOOLS",
-          sim_footnote: "* Capture note: every GIF is rendered pixel-for-pixel by the PocketMe simulator executing the same Rust console and game crates; FPS numbers were measured on the real CYD hardware.",
+          sim_footnote: "* Capture note: every clip is rendered pixel-for-pixel by the PocketMe simulator executing the same Rust console and game crates; FPS numbers were measured on the real CYD hardware.",
 
           flashmap_eyebrow: "03 // 3-PART FLASH ARCHITECTURE",
           flashmap_h2: "UPDATE WITHOUT LOSING YOUR PAIRING",
@@ -2923,7 +2923,7 @@
           camber_clip_1: "CURVA",
           camber_clip_2: "SALTO",
           camber_h3: "CORRIDA DE NAVES",
-          camber_p: "Oito naves acelerando pelas pistas Lagoon, Furnace e Glacier com curvas inclinadas, túneis de rocha, saltos em boost e controle térmico do escudo. Padrão em detalhe HIGH e meta de 60 FPS.",
+          camber_p: "Oito naves acelerando pelas pistas Lagoon, Furnace e Glacier com curvas inclinadas, túneis de rocha, saltos em boost e o estilingue depois de cada curva. Padrão em detalhe HIGH e meta de 60 FPS.",
           camber_k1: "RIVAIS",
           camber_v1: "7 NAVES IA (CATCH-UP)",
           camber_k2: "PISTAS",
@@ -2956,7 +2956,7 @@
           cat_3d: "3D",
           cat_arcade: "ARCADE",
           cat_os: "OS E FERRAM.",
-          sim_footnote: "* Nota de captura: cada GIF é renderizado pixel a pixel pelo simulador do PocketMe rodando as mesmas crates Rust do console e dos jogos; os valores de FPS foram medidos no hardware real da CYD.",
+          sim_footnote: "* Nota de captura: cada clipe é renderizado pixel a pixel pelo simulador do PocketMe rodando as mesmas crates Rust do console e dos jogos; os valores de FPS foram medidos no hardware real da CYD.",
 
           flashmap_eyebrow: "03 // ARQUITETURA FLASH EM 3 PARTES",
           flashmap_h2: "ATUALIZE SEM PERDER O PAREAMENTO",
@@ -3219,7 +3219,7 @@
           tag: "HOVER RACING \u00b7 59.7 FPS \u00b7 TOUCH + PAD",
           fps: "59.7 FPS",
           controls: "TOUCH + PAD",
-          img: "media/camber-carve-lap.gif",
+          img: "media/camber-carve-lap.png",
           desc: "Hover-ship racing across 3D tracks against seven rivals, with banked bends, tunnels and boost jumps.",
         },
         {
@@ -3229,7 +3229,7 @@
           tag: "SPACE TRADING \u00b7 59.99 FPS \u00b7 TOUCH + PAD",
           fps: "59.99 FPS",
           controls: "TOUCH + PAD",
-          img: "media/mercator-fight.gif",
+          img: "media/mercator-fight.png",
           desc: "Space trading and combat across star systems, plus planetary entry and landing on foot via flash-split code.",
         },
         {
@@ -3239,7 +3239,7 @@
           tag: "COURIER FLIGHT \u00b7 59.99 FPS \u00b7 TOUCH + PAD",
           fps: "59.99 FPS",
           controls: "TOUCH + PAD",
-          img: "media/kestrel-gate-run.gif",
+          img: "media/kestrel-gate-run.png",
           desc: "Pilot a courier craft through beacon gates in a rock belt and dock before the timer runs out.",
         },
         {
@@ -3249,7 +3249,7 @@
           tag: "LAMPLIGHT MINE \u00b7 60.0 FPS \u00b7 TOUCH + PAD",
           fps: "60.0 FPS",
           controls: "TOUCH + PAD",
-          img: "media/lantern-walk.gif",
+          img: "media/lantern-walk.png",
           desc: "Ray-cast first-person exploration through dark mines: gather crystals, flash moths away from your oil lamp.",
         },
         {
@@ -3259,7 +3259,7 @@
           tag: "MOUNTAIN KART \u00b7 58.9 FPS \u00b7 TOUCH + PAD",
           fps: "58.9 FPS",
           controls: "TOUCH + PAD",
-          img: "media/hairpin-summit.gif",
+          img: "media/hairpin-summit.png",
           desc: "Dusk mountain kart racing across three courses against four rivals at HEAVY detail.",
         },
         {
@@ -3269,7 +3269,7 @@
           tag: "RALLY PROTOTYPE \u00b7 30 FPS \u00b7 PAD ONLY",
           fps: "30.0 FPS",
           controls: "PAD ONLY",
-          img: "media/drive3d-crest-ford.gif",
+          img: "media/drive3d-crest-ford.png",
           desc: "3D rally prototype sliding sideways over gravel crests, grass verges, and river fords.",
         },
         {
@@ -3279,7 +3279,7 @@
           tag: "3D PLATFORMER \u00b7 30 FPS \u00b7 PAD + MENU TOUCH",
           fps: "30.0 FPS",
           controls: "PAD + MENU TOUCH",
-          img: "media/proto3d-island-run.gif",
+          img: "media/proto3d-island-run.png",
           desc: "3D platformer prototype across four floating-island test areas with gliding, cliffs, and bridges.",
         },
         {
@@ -3289,7 +3289,7 @@
           tag: "WALL JUMP COURIER \u00b7 59.99 FPS \u00b7 PAD",
           fps: "59.99 FPS",
           controls: "PAD + MENU TOUCH",
-          img: "media/rooftop-wall-jumps.gif",
+          img: "media/rooftop-wall-jumps.png",
           desc: "Precision rooftop courier platformer with wall jumps and air dashes across eight rooms.",
         },
         {
@@ -3299,7 +3299,7 @@
           tag: "MOON LANDER \u00b7 59.99 FPS \u00b7 PAD + TILT",
           fps: "59.99 FPS",
           controls: "PAD + TILT + TOUCH",
-          img: "media/lander-ridge.gif",
+          img: "media/lander-ridge.png",
           desc: "Precision lunar landings with sticks, triggers, optional Switch-mode tilt steering, and touch.",
         },
         {
@@ -3309,7 +3309,7 @@
           tag: "AIR HOCKEY \u00b7 59.99 FPS \u00b7 1-4 PLAYERS",
           fps: "59.99 FPS",
           controls: "TOUCH + 1-4 PADS",
-          img: "media/skimmer-goal-run.gif",
+          img: "media/skimmer-goal-run.png",
           desc: "Single-screen air hockey supporting 1 to 4 players and center-bumper WILD tables.",
         },
         {
@@ -3319,7 +3319,7 @@
           tag: "ICE HOCKEY \u00b7 59.99 FPS \u00b7 1-4 PLAYERS",
           fps: "59.99 FPS",
           controls: "TOUCH P2 + PADS",
-          img: "media/tundra-goal-run.gif",
+          img: "media/tundra-goal-run.png",
           desc: "Arcade ice hockey on one screen with face-offs, passes, and computer AI opponents.",
         },
         {
@@ -3329,7 +3329,7 @@
           tag: "STAR CATCHER \u00b7 30 FPS \u00b7 TOUCH + PAD",
           fps: "30.0 FPS",
           controls: "TOUCH + PAD",
-          img: "media/stardust-catches.gif",
+          img: "media/stardust-catches.png",
           desc: "Fast arcade comet star-catcher built to validate PocketMe's loadable game-slot architecture.",
         },
         {
@@ -3339,7 +3339,7 @@
           tag: "FRAME BENCHMARK \u00b7 SPEED TEST",
           fps: "SPEED TEST",
           controls: "DIAGNOSTIC",
-          img: "media/bench-city.gif",
+          img: "media/bench-city.png",
           desc: "Real-hardware benchmark stressing 3D city scenes, polygon sizes, fills, and panel transfer rates.",
         },
         {
@@ -3349,7 +3349,7 @@
           tag: "INPUT & IMU SCOPE \u00b7 PAD + GYRO + TOUCH",
           fps: "INPUT SCOPE",
           controls: "PAD + GYRO + TOUCH",
-          img: "media/padtest-motion.gif",
+          img: "media/padtest-motion.png",
           desc: "Live inspector verifying buttons, analog sticks, triggers, resistive touch, and IMU motion.",
         },
         {
@@ -3359,7 +3359,7 @@
           tag: "2.7S STARTUP ANIMATION \u00b7 TOUCH / BOOT SKIP",
           fps: "2.7S @ 60",
           controls: "BOOT / TAP SKIP",
-          img: "media/boot-gather.gif",
+          img: "media/boot-gather.png",
           desc: "Configurable startup particle gather animation stored beside display brightness settings.",
         },
         {
@@ -3369,7 +3369,7 @@
           tag: "PLACEMENT-E HOME \u00b7 NO_STD CONSOLE CORE",
           fps: "NO_STD CORE",
           controls: "GAMEPADS + SETTINGS",
-          img: "media/home-row.gif",
+          img: "media/home-row.png",
           desc: "Placement-E Home launcher putting GAMEPADS first, 14 titles in the row, and SETTINGS at the end.",
         },
       ];
@@ -3386,7 +3386,7 @@
             label: "GAMEPADS",
             tag: t("home_gamepads_tag"),
             fps: t("home_gamepads_fps"),
-            img: "media/padtest-motion.gif",
+            img: "media/padtest-motion.png",
           },
           ...CARTRIDGES.slice(0, 14).map((base) => {
             const c = localizeCard(base);
@@ -3403,7 +3403,7 @@
             label: "SETTINGS",
             tag: t("home_settings_tag"),
             fps: t("home_settings_fps"),
-            img: "media/boot-gather.gif",
+            img: "media/boot-gather.png",
           },
         ];
       }
