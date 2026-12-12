@@ -27,14 +27,16 @@ pub const WALL: u8 = 2;
 pub const UNDER: u8 = 3;
 pub const ROOFM: u8 = 4;
 pub const BOOSTM: u8 = 5;
-pub const CHARGEM: u8 = 6;
+/// The catch fence's energy beams (the recharge lane's glow until the
+/// shield and the lane went, 2026-12-12).
+pub const FENCEM: u8 = 6;
 pub const METAL: u8 = 7;
 pub const SCEN_A: u8 = 8;
 pub const SCEN_B: u8 = 9;
 pub const LAMP: u8 = 10;
 pub const CHECK: u8 = 11;
 /// Materials that shine by themselves (the haze touches them less).
-const GLOWS: u16 = 1 << BOOSTM | 1 << CHARGEM | 1 << LAMP;
+const GLOWS: u16 = 1 << BOOSTM | 1 << FENCEM | 1 << LAMP;
 
 /// The palette entry of a track material at a haze step (0 near .. 3
 /// far) and a light (0 lit, 1 the other shade, 2 dark).
@@ -73,8 +75,11 @@ pub const PANEL: u8 = 216;
 pub const PANEL_LIGHT: u8 = 217;
 pub const SEL: u8 = 218;
 pub const BAR: u8 = 219;
-pub const SHIELD: u8 = 220;
-pub const SHIELD_LOW: u8 = 221;
+/// Free since the shield's bar went (2026-12-12).
+pub const SPARE_UI: u8 = 220;
+/// Warning red: a fly-out's flash, a dive cue with no road, the carve's
+/// second step.
+pub const RED: u8 = 221;
 pub const BOOST_UI: u8 = 222;
 pub const GOLD: u8 = 223;
 pub const SILVER: u8 = 224;
@@ -84,7 +89,7 @@ pub const ACCENT: u8 = 226;
 /// the first step, then orange, red, white-hot. Existing colours, nothing
 /// added, and none of them the player's ship's own (magenta body, yellow
 /// trim, cyan engine), so the sparks never read as longer wings.
-pub const SPARK: [u8; 4] = [TEXT_DIM, BRONZE, SHIELD_LOW, TEXT];
+pub const SPARK: [u8; 4] = [TEXT_DIM, BRONZE, RED, TEXT];
 /// The sling chain's own colour (level 5), the last entry the console
 /// lets a game set.
 pub const VIOLET: u8 = 239;
@@ -92,7 +97,7 @@ pub const VIOLET: u8 = 239;
 /// orange, red and white-hot for the three steps, then blue, violet and
 /// gold (level 6 also flickers white). The edge, the trail, the fuse and
 /// the speed past the top all take it.
-pub const CHAIN: [u8; 7] = [TEXT_DIM, BRONZE, SHIELD_LOW, TEXT, ACCENT, VIOLET, GOLD];
+pub const CHAIN: [u8; 7] = [TEXT_DIM, BRONZE, RED, TEXT, ACCENT, VIOLET, GOLD];
 /// The chain's colour for `level` at game time `t` (level 6 flickers
 /// white and gold).
 pub const fn chain_colour(level: u8, t: u32) -> u8 {
@@ -116,8 +121,8 @@ const UI: [Rgb; 14] = [
     [0x34, 0x44, 0x5E], // PANEL_LIGHT
     [0x6C, 0xE8, 0xF0], // SEL
     [0x10, 0x14, 0x1E], // BAR
-    [0x5C, 0xD6, 0xFF], // SHIELD
-    [0xFF, 0x50, 0x40], // SHIELD_LOW
+    [0x5C, 0xD6, 0xFF], // SPARE_UI
+    [0xFF, 0x50, 0x40], // RED
     [0xFF, 0xE0, 0x60], // BOOST_UI
     [0xFF, 0xC8, 0x30], // GOLD
     [0xC8, 0xD0, 0xDC], // SILVER
@@ -240,7 +245,7 @@ pub static THEMES: [Theme; 3] = [
             [[0x7C, 0x84, 0x90], [0x60, 0x68, 0x74]], // UNDER
             [[0x80, 0x88, 0x94], [0x6C, 0x74, 0x80]], // ROOF
             [[0xFF, 0xE8, 0x50], [0xFF, 0x98, 0x20]], // BOOST
-            [[0x60, 0xF0, 0xC8], [0x30, 0xB8, 0x98]], // CHARGE
+            [[0x60, 0xF0, 0xC8], [0x30, 0xB8, 0x98]], // FENCE
             [[0xD0, 0xD8, 0xE0], [0x9C, 0xA6, 0xB2]], // METAL
             [[0x3C, 0xA0, 0x48], [0x2C, 0x80, 0x3C]], // SCEN_A: crowns
             [[0xA0, 0x7C, 0x54], [0x84, 0x64, 0x44]], // SCEN_B: trunks
@@ -269,7 +274,7 @@ pub static THEMES: [Theme; 3] = [
             [[0x5C, 0x44, 0x40], [0x48, 0x34, 0x30]], // UNDER
             [[0x5A, 0x4C, 0x4C], [0x4A, 0x3E, 0x40]], // ROOF
             [[0xFF, 0xF0, 0x70], [0xFF, 0x90, 0x10]], // BOOST
-            [[0x70, 0xE8, 0xFF], [0x30, 0xA8, 0xD8]], // CHARGE
+            [[0x70, 0xE8, 0xFF], [0x30, 0xA8, 0xD8]], // FENCE
             [[0x8C, 0x84, 0x88], [0x68, 0x60, 0x64]], // METAL
             [[0x6C, 0x38, 0x2C], [0x54, 0x2C, 0x24]], // SCEN_A: needles
             [[0x40, 0x34, 0x34], [0x30, 0x28, 0x28]], // SCEN_B: chimneys
@@ -298,7 +303,7 @@ pub static THEMES: [Theme; 3] = [
             [[0x48, 0x54, 0x74], [0x38, 0x44, 0x60]], // UNDER
             [[0x58, 0x68, 0x88], [0x4C, 0x5A, 0x78]], // ROOF
             [[0xFF, 0xF0, 0x80], [0xFF, 0xA0, 0x40]], // BOOST
-            [[0x80, 0xFF, 0xB0], [0x40, 0xC8, 0x80]], // CHARGE
+            [[0x80, 0xFF, 0xB0], [0x40, 0xC8, 0x80]], // FENCE
             [[0xA8, 0xB8, 0xD0], [0x80, 0x90, 0xAC]], // METAL
             [[0xD0, 0xE8, 0xFF], [0xA0, 0xC0, 0xE8]], // SCEN_A: ice
             [[0x1C, 0x34, 0x30], [0x14, 0x28, 0x24]], // SCEN_B: firs

@@ -251,7 +251,9 @@ fn heat_needs_real_turning_and_wiggling_does_not_charge_faster() {
                     let c = if k == 0 { 0 } else { p(k) };
                     r.step(Some(ctl(c, true, Carve::Right)));
                     let sh = &r.ships[0];
-                    if sh.carve == 0 {
+                    // Up to the far wall: the carve goes on through a
+                    // wall (2026-12-12), whose push is checked elsewhere.
+                    if sh.carve == 0 || sh.hit > 0 {
                         break;
                     }
                     let turned = diff(start, path(tr, sh));
@@ -267,9 +269,12 @@ fn heat_needs_real_turning_and_wiggling_does_not_charge_faster() {
                     heats.push(sh.heat);
                     best = best.max(sh.heat);
                 }
+                // On a straight, one carve from wall to wall: step 1 at the
+                // most up to WIDEN 140; the road half as wide again (2026-12-12)
+                // leaves room for a turn that reaches step 2, never 3.
                 if where_ == "straight" {
                     assert!(
-                        best < HEAT_2,
+                        best < HEAT_3,
                         "{} straight {name}: heat {best} reached step {}",
                         tr.name,
                         heat_step(best)
@@ -413,12 +418,12 @@ fn into_the_wall(tenths: i32) -> (i8, i32, i32) {
     sh.vl = 0;
     sh.vf = mps(60);
     sh.heat = HEAT_2;
-    let shield = sh.shield;
     let across = (i64::from(mps(60)) * i64::from(camber::fixed::sin(sh.psi as u16))) >> 14;
     for _ in 0..30 {
         // Full out of the carve: the nose turns the least into the wall.
         r.step(Some(ctl(-256, true, Carve::Right)));
-        if r.ships[0].shield < shield {
+        // Alone on the track: a hit this tick is the wall's.
+        if r.ships[0].hit == 8 {
             let sh = &r.ships[0];
             return (sh.carve, sh.heat, across as i32);
         }
@@ -426,37 +431,22 @@ fn into_the_wall(tenths: i32) -> (i8, i32, i32) {
     panic!("{tenths}: never touched the wall");
 }
 
+/// No wall ends a carve (the owner's wish, 2026-12-12: "hitting a wall
+/// cancels the slide? I would prefer not"); the wall's push turns the
+/// path back and takes that much heat away, more from a hard hit.
 #[test]
-fn a_hard_wall_hit_ends_the_carve_and_a_brush_keeps_it() {
+fn a_wall_never_ends_the_carve() {
     // Hard: 20 degrees into the wall, about 20 m/s across.
-    let (carve, heat, across) = into_the_wall(200);
+    let (carve, hard, across) = into_the_wall(200);
     assert!(across > CARVE_WALL_SPEED * 3, "across {across}");
-    assert_eq!(carve, 0, "a hard hit ends it");
-    assert_eq!(heat, 0, "and its heat is lost");
-    // A brush: 2 degrees, about 2 m/s across: the carve goes on, with
-    // most of its heat (the wall's push takes a little away).
-    let (carve, heat, across) = into_the_wall(20);
+    assert_eq!(carve, 1, "a hard hit keeps it");
+    assert!(hard < HEAT_2, "heat {hard}: the push takes some away");
+    // A brush: 2 degrees, about 2 m/s across: most of its heat stays.
+    let (carve, brush, across) = into_the_wall(20);
     assert!(across < CARVE_WALL_SPEED, "across {across}");
     assert_eq!(carve, 1, "a brush keeps it");
-    assert!(heat > HEAT_2 * 3 / 4, "heat {heat} after the brush");
-    // A hard hit, then letting go: nothing to pay.
-    let mut r = race(0);
-    let st = straight(r.tr());
-    let half = r.tr().at(((st as i32) + 1) << SEG_BITS).half * 256;
-    place(&mut r, st, half - SHIP_HW - FM / 20, 60);
-    r.step(Some(ctl(0, true, Carve::Right)));
-    r.ships[0].psi = 200 * 65_536 / 3600;
-    r.ships[0].heat = HEAT_2;
-    for _ in 0..5 {
-        r.step(Some(ctl(0, true, Carve::Right)));
-    }
-    assert_eq!(r.ships[0].carve, 0);
-    assert!(
-        r.ships[0].shield < camber::race::SHIELD_MAX,
-        "it was the wall"
-    );
-    r.step(Some(ctl(0, true, Carve::Off)));
-    assert_eq!(r.ships[0].sling, 0);
+    assert!(brush > HEAT_2 * 3 / 4, "heat {brush} after the brush");
+    assert!(brush > hard, "a brush costs less than a hard hit");
 }
 
 /// The ship's speed along its path (not the nose).
@@ -898,49 +888,66 @@ fn a_longer_chain_goes_faster() {
         sh.sling_step = 3;
         sh.chain = level;
         let mut top = 0;
-        // Before the straight's end (a fresh race each: no worn shield).
+        // Before the straight's end.
         for _ in 0..70 {
             r.step(Some(ctl(0, true, Carve::Off)));
             top = top.max(r.ships[0].vf);
         }
-        assert!(!r.ships[0].limp);
         eprintln!("chain {level}: top {} m/s x100", top * 6000 / FM);
         tops.push(top);
     }
     assert!(tops.windows(2).all(|w| w[0] < w[1]), "{tops:?}");
 }
 
-/// A hard wall hit costs a running sling one level of its chain, and the
-/// last level ends it.
+/// A hard wall hit costs a running sling one level of its chain (the
+/// last level ends it); a brush keeps it (the owner's rule, 2026-12-12).
 #[test]
-fn a_hard_wall_hit_costs_the_sling_one_level() {
-    for (level, step, after) in [(4u8, 3u8, 3u8), (2, 2, 1), (1, 1, 0)] {
+fn a_hard_wall_hit_costs_one_level_of_the_chain() {
+    // (chain level, step, tenths of a degree into the wall, level after).
+    let cases = [
+        (6u8, 3u8, 200, 5u8),
+        (4, 3, 200, 3),
+        (2, 2, 200, 1),
+        (1, 1, 200, 0),
+        (6, 3, 20, 6),
+    ];
+    for (level, step, tenths, after) in cases {
         let mut r = race(0);
         let st = straight(r.tr());
         let half = r.tr().at(((st as i32) + 1) << SEG_BITS).half * 256;
         place(&mut r, st, half - SHIP_HW - FM / 20, 60);
         let sh = &mut r.ships[0];
-        sh.psi = 200 * 65_536 / 3600;
+        sh.psi = tenths * 65_536 / 3600;
         sh.sling = 200;
         sh.sling_full = 200;
         sh.sling_step = step;
         sh.chain = level;
-        let shield = sh.shield;
+        let mut hit = false;
         for _ in 0..30 {
             r.step(Some(ctl(0, true, Carve::Off)));
-            if r.ships[0].shield < shield {
+            // Alone on the track: a hit this tick is the wall's.
+            if r.ships[0].hit == 8 {
+                hit = true;
                 break;
             }
         }
         let sh = r.ships[0];
-        assert!(sh.shield < shield, "level {level}: never hit the wall");
-        assert_eq!(sh.chain, after, "level {level}");
-        assert_eq!(sh.sling > 0, after > 0, "level {level}");
-        assert!(
-            sh.sling_step <= sh.chain,
-            "level {level} step {}",
-            sh.sling_step
-        );
+        assert!(hit, "level {level}: never hit the wall");
+        // The level now, as the push uses it.
+        let now = sh.chain.max(sh.sling_step);
+        if after == 0 {
+            assert_eq!(
+                (now, sh.sling, sh.sling_step, sh.sling_full),
+                (0, 0, 0, 0),
+                "a hard hit at level {level}"
+            );
+        } else {
+            assert_eq!(now, after, "a hit at level {level}");
+            assert!(
+                sh.sling > 0,
+                "the sling goes on after a hit at level {level}"
+            );
+        }
     }
 }
 
@@ -958,14 +965,14 @@ fn heat_is_lost_only_at_a_wall() {
     for (track, seg, x, v, way, stick) in cases {
         let mut r = race(track);
         place(&mut r, seg, x * FM, v);
-        let shield = r.ships[0].shield;
         let mut last = 0;
         let mut ticks = 0;
         for t in 0..120 {
             let steer = if t < 10 { 0 } else { stick };
             r.step(Some(ctl(steer, true, way)));
             let sh = &r.ships[0];
-            if sh.carve == 0 || sh.shield < shield {
+            // Alone on the track: a hit this tick is the wall's.
+            if sh.carve == 0 || sh.hit == 8 {
                 break;
             }
             assert!(

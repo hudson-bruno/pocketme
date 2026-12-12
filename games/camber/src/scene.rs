@@ -15,7 +15,7 @@
 use game_kit::{Frame, H, W};
 
 use crate::art::{
-    self, BOOSTM, CHARGEM, CHECK, ENGINE, ENGINE_HOT, Flora, LAMP, METAL, ROAD, ROOFM, SCEN_A,
+    self, BOOSTM, CHECK, ENGINE, ENGINE_HOT, FENCEM, Flora, LAMP, METAL, ROAD, ROOFM, SCEN_A,
     SCEN_B, SHADOW, STRIPE, THEMES, Theme, UNDER, WALL, mat,
 };
 use crate::fixed::{Mat3, ONE14, atan2, cos, hash, sin};
@@ -27,8 +27,8 @@ use crate::race::{
     DIVE_GOOD, DIVE_PERFECT, FENCE_H, HEAT_3, HOVER, Land, Race, SHIPS, Ship, heat_step,
 };
 use crate::track::{
-    ARCH, BOOST, CHARGE, FM, GANTRY, GAP, LIGHTS, PILLAR, PORTAL, ROOF, SCEN_L, SCEN_R, SEG_BITS,
-    Track, WALL_L, WALL_R,
+    ARCH, BOOST, FM, GANTRY, GAP, LIGHTS, PILLAR, PORTAL, ROOF, SCEN_L, SCEN_R, SEG_BITS, Track,
+    WALL_L, WALL_R,
 };
 
 /// The lens: 1 m at 1 m is this many pixels (about 80 degrees across).
@@ -53,7 +53,6 @@ const WALL_H: i32 = M * 11 / 10;
 const ROOF_Y: i32 = M * 52 / 10;
 const SKIRT: i32 = M * 12 / 10;
 const STRIPE_W: i32 = M * 8 / 10;
-const CHARGE_W: i32 = M * 35 / 10;
 
 // ---- Settings ---------------------------------------------------------------
 
@@ -504,8 +503,7 @@ struct Bnd {
     r: [i32; 3],
     u: [i32; 3],
     half: i32,
-    /// Road edges, stripe edges, low wall tops, tunnel tops, skirts, the
-    /// recharge lane's edge.
+    /// Road edges, stripe edges, low wall tops, tunnel tops, skirts.
     l: Pt,
     rr: Pt,
     li: Pt,
@@ -516,16 +514,14 @@ struct Bnd {
     tr: Pt,
     sl: Pt,
     sr: Pt,
-    ci: Pt,
 }
 
 /// Road points of a boundary, left to right, as bits: the road's edges,
-/// the stripes' inner edges and the recharge lane's edge.
+/// and the stripes' inner edges.
 const P_L: u8 = 1;
 const P_LI: u8 = 2;
-const P_CI: u8 = 4;
-const P_RI: u8 = 8;
-const P_RR: u8 = 16;
+const P_RI: u8 = 4;
+const P_RR: u8 = 8;
 
 impl Bnd {
     /// Road point `bit` (one of the `P_` bits).
@@ -533,7 +529,6 @@ impl Bnd {
         match bit {
             P_L => &self.l,
             P_LI => &self.li,
-            P_CI => &self.ci,
             P_RI => &self.ri,
             _ => &self.rr,
         }
@@ -545,8 +540,6 @@ impl Bnd {
 fn road_points(kind: u8, near: bool) -> u8 {
     if kind & GAP != 0 {
         0
-    } else if kind & CHARGE != 0 {
-        P_L | P_CI | P_RR
     } else if near {
         P_L | P_LI | P_RI | P_RR
     } else {
@@ -968,7 +961,7 @@ impl Default for Body {
 /// no road where it lands.
 pub fn cue_colour(l: &Land, pays: bool, time: u32) -> u8 {
     if !l.road {
-        return art::SHIELD_LOW;
+        return art::RED;
     }
     if !pays {
         return art::VIOLET;
@@ -1022,7 +1015,7 @@ impl Ctx<'_> {
     /// then shares each of them, and no pixel row slips between the two.
     #[inline(never)]
     fn strip(&mut self, (n, en): (&Bnd, u8), (f, ef): (&Bnd, u8), lo: u8, hi: u8, c: u8) {
-        let mut r: [&Pt; 10] = [&n.l; 10];
+        let mut r: [&Pt; 8] = [&n.l; 8];
         let mut m = 0;
         let mut bit = lo;
         while bit <= hi {
@@ -1081,7 +1074,7 @@ impl Ctx<'_> {
     }
 
     fn bnd(&mut self, j: usize, kinds: u8) -> Bnd {
-        let s = *self.tr.seg(j);
+        let s = self.tr.seg(j);
         let m = Mat3::rotation_fine(s.yaw, s.pitch as u16, s.bank as u16);
         let c = self.cam.to_cam(s.p);
         let r = self.cam.rot.apply(m.col(0));
@@ -1107,9 +1100,6 @@ impl Ctx<'_> {
         if kinds & ROOF != 0 {
             b.tl = self.pt(off(&b, -half, ROOF_Y));
             b.tr = self.pt(off(&b, half, ROOF_Y));
-        }
-        if kinds & CHARGE != 0 {
-            b.ci = self.pt(off(&b, -half + CHARGE_W, 0));
         }
         b
     }
@@ -1268,7 +1258,7 @@ pub fn draw(
                 kind_at(-d) | kind_at(1 - d),
             );
             let near_pts = points(1 - d);
-            let seg = *tr.seg(j);
+            let seg = tr.seg(j);
             // In the track's order, so boost arrows point the right way.
             let outer = segment(
                 &mut cx,
@@ -1303,7 +1293,7 @@ pub fn draw(
         let j = (c0 + k).rem_euclid(n) as usize;
         let near = cx.bnd(j, kind_at(k) | kind_at(k - 1));
         let near_pts = points(k);
-        let seg = *tr.seg(j);
+        let seg = tr.seg(j);
         let outer = segment(
             &mut cx,
             j,
@@ -1400,11 +1390,7 @@ fn segment(
     if kind & GAP == 0 {
         if dot(n.u, n.l.c) < 0 || dot(f.u, f.l.c) < 0 {
             let road = mat(ROAD, haze, alt);
-            if kind & CHARGE != 0 {
-                let lane = mat(CHARGEM, haze, ((time >> 3) as u8 ^ alt) & 1);
-                cx.strip(nb, fb, P_L, P_CI, lane);
-                cx.strip(nb, fb, P_CI, P_RR, road);
-            } else if near {
+            if near {
                 // SPEED FX: the kerb's blocks twice as short, so they
                 // flick past twice as often.
                 let blocks = if cx.fx == SpeedFx::Off { j >> 1 } else { j };
@@ -1486,7 +1472,7 @@ fn fence(cx: &mut Ctx<'_>, n: &Bnd, f: &Bnd, side: i32, haze: u8, time: u32, j: 
                 off(f, xf, y),
                 off(n, x, y),
             ],
-            mat(CHARGEM, haze, light),
+            mat(FENCEM, haze, light),
         );
     }
     if near {
@@ -1564,7 +1550,7 @@ fn post(cx: &mut Ctx<'_>, base: [i32; 3], w: i32, h: i32, c: u8) {
 
 /// What stands at boundary `j`.
 fn deco(cx: &mut Ctx<'_>, j: usize, b: &Bnd, haze: u8, k: i32, detail: Detail) {
-    let s = *cx.tr.seg(j);
+    let s = cx.tr.seg(j);
     if s.deco == 0 || b.c[2] < -M * 30 {
         return;
     }
@@ -1831,24 +1817,22 @@ fn ship(cx: &mut Ctx<'_>, sh: &Ship, time: u32, i: usize, plain: bool) {
         cx.poly_c(&q, SHADOW);
     }
     // The engine's trail behind the hull (long and hot on a boost pad's
-    // push and on a sling). SPEED FX: it grows with the speed, takes the
-    // sling's step colour, and sputters while limping.
+    // push and on a sling). SPEED FX: it grows with the speed and takes
+    // the sling's step colour.
     let hot = sh.boost > 0 || sh.sling > 0;
-    let sputter = sh.limp && cx.fx != SpeedFx::Off && hash(time, 0x11A) & 3 == 0;
     let (vs, _) = sh.v_track();
     let r = (i64::from(vs.max(0)) * 1024 / i64::from(cx.top.max(1))).min(2048) as i32;
-    let fire = (sh.ctl.thrust || hot) && !sputter;
+    let fire = sh.ctl.thrust || hot;
     if fire {
         let flick = ((time & 3) as i32) * M / 8;
         let len = if cx.fx == SpeedFx::Off {
             if hot { M * 2 } else { M * 2 / 3 }
         } else {
-            let len = if hot {
+            if hot {
                 M * 2 + (r - 1024).max(0) * M * 3 / (4 * 512) + i32::from(sh.chain) * M / 4
             } else {
                 M / 3 + r.min(1536) * M * 2 / (3 * 1024)
-            };
-            if sh.limp { len / 2 } else { len }
+            }
         } + flick;
         let tc = cx
             .cam
@@ -2024,7 +2008,7 @@ fn road_ring(cx: &mut Ctx<'_>, s: i32, x: i32, r: i32, w: i32, lift: i32, c: u8)
 #[inline(never)]
 fn target(cx: &mut Ctx<'_>, l: &Land, pays: bool, time: u32) {
     let c = cue_colour(l, pays, time);
-    let inner = if l.road { art::GOLD } else { art::SHIELD_LOW };
+    let inner = if l.road { art::GOLD } else { art::RED };
     road_ring(cx, l.s, l.x, RING_IN - M / 4, M / 4, M / 8, inner);
     road_ring(cx, l.s, l.x, target_r(l), M / 3, M / 8, c);
 }
@@ -2100,7 +2084,7 @@ fn dive_wind(cx: &mut Ctx<'_>, sh: &Ship, pos: [i32; 3], road: Mat3, time: u32) 
 /// needs no state.
 #[inline(never)]
 fn burst(cx: &mut Ctx<'_>, pos: [i32; 3], age: u32, seed: u32) {
-    const FIRE: [u8; 4] = [art::TEXT, art::GOLD, art::BOOST_UI, art::SHIELD_LOW];
+    const FIRE: [u8; 4] = [art::TEXT, art::GOLD, art::BOOST_UI, art::RED];
     let a = age as i32;
     if a <= 8 {
         // The flash: a big diamond, shrinking.

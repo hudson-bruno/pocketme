@@ -17,8 +17,6 @@ struct Tally {
     finish: [u32; SHIPS],
     walls: [u32; SHIPS],
     falls: [u32; SHIPS],
-    min_shield: [i16; SHIPS],
-    limp_ticks: [u32; SHIPS],
     boosts: [u32; SHIPS],
     ticks: u32,
 }
@@ -26,13 +24,11 @@ struct Tally {
 fn run_alone(track: u8, class: Class, mode: Mode, seed: u32) -> Tally {
     let mut r = Race::new();
     r.setup(track, class, mode, seed);
-    let mut t = Tally {
-        min_shield: [i16::MAX; SHIPS],
-        ..Tally::default()
-    };
+    let mut t = Tally::default();
     let n = usize::from(r.n);
-    // Three laps take well under 4 minutes at the slowest class.
-    for _ in 0..60 * 240 {
+    // Three laps take under 8 minutes at the slowest class (the long
+    // LAGOON's last STEADY rival: about 6 minutes, 2026-12-11).
+    for _ in 0..60 * 480 {
         r.step(None);
         t.ticks += 1;
         while let Some(e) = r.take_ev() {
@@ -44,12 +40,7 @@ fn run_alone(track: u8, class: Class, mode: Mode, seed: u32) -> Tally {
             }
         }
         for i in 0..n {
-            let sh = &r.ships[i];
-            t.min_shield[i] = t.min_shield[i].min(sh.shield);
-            if sh.limp {
-                t.limp_ticks[i] += 1;
-            }
-            t.finish[i] = sh.finish;
+            t.finish[i] = r.ships[i].finish;
         }
         if r.ships[..n].iter().all(|s| s.finished()) {
             break;
@@ -66,13 +57,11 @@ fn rivals_finish_every_track_at_every_class() {
                 let t = run_alone(track, class, Mode::Race, seed);
                 let name = TRACKS[usize::from(track)].name;
                 eprintln!(
-                    "{name} {} seed {seed}: finish {:?} walls {:?} falls {:?} min shield {:?} limp {:?} boosts {:?}",
+                    "{name} {} seed {seed}: finish {:?} walls {:?} falls {:?} boosts {:?}",
                     class.name(),
                     t.finish,
                     t.walls,
                     t.falls,
-                    t.min_shield,
-                    t.limp_ticks,
                     t.boosts
                 );
                 for (i, &f) in t.finish.iter().enumerate().take(SHIPS) {
@@ -119,13 +108,12 @@ fn a_race_through_the_keys_finishes_all_laps_on_every_track() {
             assert_eq!(laps, LAPS as usize - 1, "{:?}", d.logs);
             assert!(d.logs.iter().any(|l| matches!(l, Log::Finish { .. })));
             eprintln!(
-                "{} {}fps: place {} time {} best {} shield {}",
+                "{} {}fps: place {} time {} best {}",
                 TRACKS[usize::from(track)].name,
                 if fast { 60 } else { 30 },
                 d.app.race.place(0),
                 sh.finish,
-                sh.best,
-                sh.shield
+                sh.best
             );
             // Results: TITLE, then the title again.
             d.draw = true;

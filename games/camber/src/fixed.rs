@@ -1,5 +1,5 @@
 //! Whole-number maths: angles, sine and cosine, rotation matrices,
-//! square roots, an arc tangent for the track bake, and a hash.
+//! square roots, an arc tangent, and a hash.
 //!
 //! The sine table, the matrices and the square root are the shared 3D
 //! library's (`crates/game-3d`). CAMBER uses its smooth sine
@@ -7,8 +7,7 @@
 //! steps a turn, so a slowly turning camera moves the picture smoothly
 //! (KESTREL's camera never turns; here it turns all the time and the
 //! steps showed as a jerk of about half a pixel). It is a `const fn`,
-//! so the tracks are worked out while compiling with it and sit in the
-//! game's constants, not in its state or on the stack.
+//! so tables built while compiling can use it too.
 //!
 //! An **angle** is a `u16` (or, signed, an `i32` taken modulo 65,536):
 //! 65,536 is one whole turn. Sine, cosine and every entry of a rotation
@@ -24,8 +23,8 @@ pub const fn deg(d: i32) -> i32 {
 }
 
 /// The direction of (x, z) as an angle: 0 along +z, a quarter turn
-/// along +x. While compiling (the track bake); a binary search on the
-/// sine table, good to about 1/8000 of a turn.
+/// along +x. A binary search on the sine table, good to about 1/8000 of
+/// a turn.
 pub const fn atan2(x: i64, z: i64) -> u16 {
     if x == 0 && z == 0 {
         return 0;

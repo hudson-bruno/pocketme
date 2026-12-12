@@ -36,13 +36,12 @@ much faster, and letting go just before it lands pays a sling too.
 - **TIME TRIAL** is the same track alone; the results show the total
   and the best lap. The title shows the best lap of this session for
   the chosen track and class.
-- **The shield** (the bar bottom left) wears down when you hit a wall
-  (harder hits cost more; in STEADY a wall costs half) or another ship. At zero the ship **limps**
-  (LIMP blinks; 60 % of its top speed) until the shield is back above
-  a quarter.
-- **The recharge lane** is the coloured strip on the left of the road
-  after the start line: fly along it and the shield fills again.
-- **Boost pads** (two arrows on the road) push you to 130 % of your top
+- **Walls** cost speed, and a hard hit (more than 4 m/s across the
+  road) also takes one level off your sling chain; your carve goes on
+  (see "Lost" below). There is no shield, no limp and no recharge lane any more
+  (removed on 2026-12-12, so that speed is the only thing a race is
+  about).
+- **Boost pads** (two arrows on the road) push you to 145 % of your top
   speed for a moment and speed you up faster.
 - **Falling**: open edges and the jump's gap have no walls. A ship that
   leaves the road falls and is put back on the road after a moment,
@@ -56,10 +55,17 @@ much faster, and letting go just before it lands pays a sling too.
   and is put back on the road like a falling one (see "The catch fence
   and the dive" below).
 - **Bumps**: ships push each other apart side by side, and the one
-  behind gives speed to the one in front; both lose a little shield.
+  behind gives a little speed to the one in front (3 tenths of the
+  difference, once a bump, `REAR_LOSS`). Since 2026-12-12 a nose-to-tail
+  bump also shoves the faster ship behind to one side, clear of the tail
+  in one bump as in a kart game (the overlap and half a metre more in
+  about a sixth of a second, `REAR_CLEAR`, plus 3 m/s across,
+  `REAR_PUSH`; the one in front a third of both the other way), so it
+  slides past instead of riding the other's tail: the side it was
+  already on, else the way it was moving, else the side with more road.
 - The rivals follow the racing line, each in its own lane, steer round
-  a ship ahead to pass, take the pads, go to the recharge lane when
-  their shield is low, and brake for what each turn allows. Three of
+  a ship ahead to pass, take the pads, and brake for what each turn
+  allows. Three of
   them fly a ship equal to yours, the other four a slower one (see
   "The rivals" below). They
   **carve** with your buttons and rules (see "The rivals' carve" below)
@@ -140,10 +146,10 @@ much faster, and letting go just before it lands pays a sling too.
   towards 158, 170 and 182 % of your top speed (`CHAIN_TOP`). With
   SPEED FX each level has its colour: orange, red, white, blue, violet,
   gold (level 6 also flickers white). The rivals chain too (same rules).
-- **Lost**: a hard wall hit (more than 4 m/s across) ends the carve and
-  its heat, and takes a running sling down one level (level 1 ends it);
-  a brush keeps the carve, but the wall's push turns the path back and
-  takes that much heat away. Nothing else takes heat away (since
+- **Lost**: a hard wall hit (more than 4 m/s across) takes a running
+  sling down one level of its chain (the last level ends it). The carve
+  goes on through any wall (since 2026-12-12, the owner's wish), but the
+  wall's push turns the path back and takes that much heat away. Nothing else takes heat away (since
   2026-12-10): before, holding the stick against the carve could swing
   the path back out of the carve's side and lose heat. More than 8 ticks (0.13 s) off the
   ground ends it too (a crest, the jump; a short hop keeps it, and in
@@ -366,9 +372,16 @@ pixels. The skill is one row a class, `SKILLS` in `src/race.rs`:
 
 | Class | Corners carved | Lets go at | Room it wants to both walls | Least turn over the next 64 m | Rest after a let-go |
 |---|---|---|---|---|---|
-| STEADY | 52 / 256 (about one in five) | step 1 | 3 m | 6000 (33 degrees) | 40 ticks |
-| BRISK | 170 / 256 (two in three) | step 2 | 3 m | 6000 (33 degrees) | 30 ticks |
+| STEADY | 52 / 256 (about one in five) | step 1 | 3 m | 4000 (22 degrees) | 40 ticks |
+| BRISK | 170 / 256 (two in three) | step 2 | 3 m | 4000 (22 degrees) | 30 ticks |
 | WILD | 240 / 256 (nearly all) | step 3 | 2.5 m | 4000 (22 degrees) | 20 ticks |
+
+The least turn of STEADY and BRISK was 6000 (33 degrees) until
+2026-12-12: on the long, flowing LAGOON no bend turns that much, so
+they hardly carved there (0.3 to 0.5 % of their ticks at STEADY, 2.5
+to 2.9 % at BRISK); with 4000 it is 9 % and 32 %. The rest is for a
+carve the same way again: into a corner the other way (an S, the last
+carve's side is `Ship::last`) a rival waits only a quarter of it.
 
 They never press with less than that room to either wall, nor slower
 than 40 m/s (144 km/h; you can from 30 m/s), nor in a corner that
@@ -383,8 +396,9 @@ STEADY (38 %), FURNACE STEADY (27 %) and FURNACE BRISK (46 %). Before
 the turn rule, with rooms of 4 / 5 / 2 m, it was as low as 6 %.
 `tests/rivals.rs` asks for at least a quarter in every class and track
 (since the rebuild: of the carves they pick, with STEADY on FURNACE let
-through at 12 %, where it now presses more short carves; it measured
-15 % on the PC).
+through at 10 %, where it presses more short carves; it measured 15 %
+on the PC after the rebuild and 11 % after the least turn went to 4000
+on 2026-12-12).
 
 The one-sided air brake the rivals used to pull in tight turns is gone:
 you cannot pull one. Against last round (MEASURED (PC), the same bench,
@@ -451,6 +465,104 @@ about half a second, until the steering has found room beside it. The
 steering looks for that room sooner the faster it closes (from 16 m
 plus 60 ticks of the closing speed, `PASS_LOOK`).
 
+**In the air** (since 2026-12-12; a ship is in the air from 0.3 m over
+its hover height). A rival used to steer at full lock in the air and
+come down nose first into the next wall. Now it aims twice as far
+ahead as on the road (`AIR_LOOK`, 42 ticks of its speed against 21),
+where it will come down, steers only a sixth of what it lacks towards
+that, and pulls both air brakes when the road turns more than
+`AIR_TURN` (3000, 16 degrees) within its next second of travel and
+there is no gap in that second (over a gap it keeps every metre).
+
+**Jumps.** A rival keeps its thrust on for a jump's gap from 6
+segments (48 m, `JUMP_LOOK`) before it while it is slower than the
+speed that clears the gap (`CRUISE_JUMP_SPEED`, 60 m/s), and no
+over-speed brake there. The slower pack of STEADY (top 58 m/s, the pack
+5 to 10 % under that) fell into GLACIER's gap at 43 to 47 m/s; so a
+rival whose top is under that speed gets its full pace (1024, no
+slower ship and no catch-up) on the 20 segments (160 m, `JUMP_RUN`)
+before a gap. Faster classes keep their pace there (with WILD also
+raised, its fly-outs went up).
+
+**The round of 2026-12-12** (MEASURED ON THE PC, rivals alone, all
+eight ships computer-driven, catch-up OFF, seeds 0 and 3; before is the
+long LAGOON with the shield, after is this round: no shield, the rear
+push, the least turn 4000, the quarter rest into an S, the air driving
+and the jump run-up). Leader's time / last ship's time in seconds and
+hard wall hits, seeds 0 and 3:
+
+| Track, class | Before | After |
+|---|---|---|
+| LAGOON STEADY | 322.5 / 360.6, 327.9 / 362.7 | 318.4 / 358.9, 326.2 / 360.1 |
+| LAGOON BRISK | 256.1 / 294.9, 262.5 / 295.6 | 236.0 / 276.6, 242.5 / 273.1 (walls 8, 3; 1 fly-out) |
+| LAGOON WILD | 191.2 / 215.1, 194.2 / 217.7 (walls 18, 7) | 185.9 / 217.0, 199.2 / 219.8 (walls 5, 5) |
+| FURNACE WILD | 47.8 / 54.0, 49.2 / 53.8 (walls 24, 41) | 47.5 / 55.1, 48.3 / 55.7 (walls 21, 21) |
+| GLACIER BRISK | 61.3 / 77.7, 66.9 / 78.8 (walls 32, 27) | 61.3 / 78.9, 65.3 / 79.1 (walls 2, 1) |
+| GLACIER WILD | 54.4 / 63.5, 56.8 / 64.4 (walls 46, 42; 4 + 4 fly-outs) | 50.7 / 63.4, 55.7 / 62.8 (walls 3, 9; 2 fly-outs) |
+| all 18 races | 250 hard wall hits, 8 falls and fly-outs | 83 hard wall hits, 3 falls and fly-outs, every ship finished |
+
+Over seeds 0 to 6 (63 races) after the round: 309 hard wall hits, 2
+falls, 13 fly-outs (12 of them GLACIER WILD, about 1.7 a race against
+4 before, all at the landing into the 90 degree turn after the long
+drop); the LAGOON WILD leader's mean 190.4 s. With the old full-lock
+air steering the same 63 races hit 812 walls with 13 falls. The last ships
+finish about as before (a second or two later at most); the gap to the
+leader grew where the leader got faster. Tried and left out: a smaller
+`CARVE_BEND` (FURNACE WILD's walls 164 to 245), WILD's least turn 3000
+(GLACIER WILD 27 fly-outs) and the jump run-up's pace for every class
+(GLACIER WILD 31 fly-outs).
+
+**LAGOON's back half rebuilt (2026-12-12, later).** From the SEA LEAP
+to the end of the pier the old back half had many small bends (25 to
+40 degrees): a carve there paid little and the chain fell to 0 to 2.
+Now the lighthouse, cliff, cave, mangrove, pier and spiral are few
+bends of about 95 to 115 degrees at 2.75 to 3.05 degrees a segment,
+0 to 3 segments apart, one before the leap and one right after it,
+the spiral split in carves that chain, 1 to 2 segments straight where
+the side changes. The lap is 905 segments (7,240 m) against 804; the
+pier is shorter (328 m against 720), with one swing. MEASURED (PC), the
+test carver of `tests/laps.rs` (laps 2 and 3, 30 runs per class over
+rests and press thresholds), share of runs whose chain reaches 5 or 6
+in each section, before / after:
+
+| Section | WILD | BRISK |
+|---|---|---|
+| LIGHTHOUSE | 0 / 26 % | 83 / 80 % |
+| CLIFF | 0 / 26 % | 13 / 66 % |
+| LEAP | 0 / 26 % | 0 / 66 % |
+| CAVE | 0 / 66 % | 0 / 66 % |
+| MANGROVE | 0 / 100 % | 0 / 100 % |
+| PIER DASH | 0 / 100 % | 0 / 100 % |
+| SPIRAL | 0 / 76 % | 0 / 100 % |
+| HOME RUN | 0 / 53 % | 66 / 100 % |
+
+The harbour and the causeway stay at 100 %. One BRISK carver lap
+holds the chain at 6 in every section. WILD falls short of it from the
+lighthouse to the leap: at its chain-6 speed (about 156 m/s) a tight
+carve started from the middle drifts outward 6 to 7 m in 8 segments of
+a 3 degree bend, so the carver lets go at 25 to 30 degrees (no heat
+step) and the sling runs out. The road holds about 2.3 degrees a
+segment at that speed, not the carve limit's 600/v; WILD needs the
+pilot to start the carve on the outside. Races (all eight ships
+computer-driven, catch-up OFF), leader / last ship in seconds, seeds 0
+and 3, every ship finished, no falls and no fly-outs:
+
+| Class | Seed 0 | Seed 3 |
+|---|---|---|
+| STEADY | 358.2 / 408.0 | 367.8 / 407.8 |
+| BRISK | 249.6 / 290.7 | 254.9 / 297.6 |
+| WILD | 183.6 / 220.6 | 194.4 / 225.4 |
+
+Over seeds 0 to 5 no fall and no fly-out on LAGOON (before: 1 BRISK
+fly-out at the leap, 1 WILD fall on the cliff); seeds 6 to 11 had one
+WILD fly-out at the cave's mouth. The slowest STEADY ship now needs
+about 410 s, so the tests' race caps went from 400 s to 480 s. The
+most triangles in one LAGOON picture at HIGH (`what_every_setting_costs`,
+MEASURED (PC)): CHASE 998, FAR 1,009, NOSE 947, CHASE at 60 975
+(before 954 / 958 / 918 / 967), all under 1,086. Scenery per 100
+segments: lights 19 (21 before), pillars 11 (14), roof 11 (8), open
+edge 5 (11), pads 1.5 (2.5).
+
 **Against the owner's recorded races** (MEASURED ON THE PC with
 `examples/refghost`, LAGOON, catch-up OFF, the owner's path as a ghost
 the rivals steer round): the leading rival finished, before / after:
@@ -482,7 +594,9 @@ within 40 m of you, then the rival's pace (its top speed and the corner
 speed it plans) changes evenly with the gap, up to 20 / 1024 (2.0 %) at
 200 m and beyond, never more. At BRISK's 72 m/s top that is at most
 1.4 m/s. Only while the race runs and neither you nor that rival has
-finished; never in a time trial. OFF leaves every ship as it is. A
+finished; never in a time trial. On the run-up to a jump's gap a rival
+of a class slower than the gap needs flies at its full pace anyway (see
+"Jumps" above). OFF leaves every ship as it is. A
 recording's header carries the setting, so a replay knows it.
 
 ### After your finish
@@ -496,11 +610,12 @@ the racing pilot's pull, so the nose settles instead of swinging.
 
 ### The tracks
 
-Every road is **40 % wider** than first built (`WIDEN` = 140 in
+Every road is **110 % wider** than first built (`WIDEN` = 210 since
+2026-12-12, half as wide again as the 140 before, the owner's wish; in
 `src/track.rs`; 110 from 2026-11-21, the owner's wish, and 140 since
 2026-12-10, for the faster ships): the pieces' half widths of 5.5 to
-7 m are scaled once while the tracks are baked, to 7.7 to 9.8 m (15.4
-to 19.6 m wall to wall). Walls, tunnels, the jump and the scenery follow
+7 m are scaled once while the tracks are baked, to 11.6 to 14.7 m
+(23.1 to 29.4 m wall to wall). Walls, tunnels, the jump and the scenery follow
 the baked width; the grid stays two by two, 3 m either side of the
 middle. The racing line and the rivals' rules (room to the walls, the
 carve's room) still see the road as it was at 110 (`pilot_half` in
@@ -514,7 +629,7 @@ CAMBER has no map.
 
 | Track | Length (COUNTED) | What it has |
 |---|---|---|
-| LAGOON | 1,248 m (156 segments of 8 m) | wide and flowing beside the sea; for learning |
+| LAGOON | 7,240 m (905 segments of 8 m) | a grand coastal circuit nearly all in curves a carving ship takes flat out: harbour esses, a causeway of sweepers, a lighthouse sweeper, a cliff, a leap, a sea cave, mangrove sweepers, a pier and a spiral down to the line; from the lighthouse on, few big bends (about 110 degrees each) close together, one on each side of the leap, so the chain built in the esses lasts to the line (since 2026-12-11; 6,432 m with the first back half, 1,248 m before) |
 | FURNACE | 1,112 m (139 segments) | narrow and twisting in a red desert: two tunnels, a hairpin |
 | GLACIER | 1,488 m (186 segments) | big climbs and drops through ice, a jump over a gap, open edges on the high road |
 
@@ -621,13 +736,34 @@ left, under your place: a light line on a dark shadow, a small chequer
 at the start, each rival as a dot in its body colour on a dark square,
 and your ship on top as a white square with a dark border. The plan
 keeps its shape and fills a 40 × 40 pixel box (`track::MAP_W`,
-`MAP_H`); the fit (`track::MapFit`: corner, scale, size) is baked from
-the segments when the game is compiled, so nothing is worked out per
-picture but the dots. A ship is drawn where the road's middle is at its
-distance along the track (its sideways place is under a pixel at this
-scale). The line joins every second segment's middle. It costs about
-1.3 KB of code and 100 bytes of constants; `tests/map.rs` checks that
-every track's plan fills its box and never leaves it.
+`MAP_H`); the fit (`track::MapFit`: corner, scale, size) is worked out
+with the rest of the track's bake (see "Tracks in RAM"), so nothing is
+worked out per picture but the dots. A ship is drawn where the road's
+middle is at its distance along the track (its sideways place is under
+a pixel at this scale). The line joins every second segment's middle,
+or fewer on a long track: at most 96 strokes (`hud::MAP_LINES`). It
+cost about 1.3 KB of code when added; `tests/map.rs` checks that every
+track's plan fills its box and never leaves it.
+
+### Tracks in RAM (2026-12-11)
+
+Only the tracks' pieces are constants (10 bytes a piece). The track
+being raced is baked from them into 8 m segments (24 bytes each) in one
+RAM buffer sized for the longest track (`track::MAX_SEGS`, 905 today,
+the long LAGOON: 21,720 bytes; 804 and 19,296 bytes with the first
+back half, 186 and 4,488 bytes before the long lap), when it
+is first read after another track: at the race's start, or when the
+title's TRACK line changes. Before, the three tracks were baked while
+compiling and sat in the constants (481 segments, 11,544 bytes). For
+FURNACE and GLACIER the records are the same to the byte
+(`the_bake_gives_the_records_of_the_compile_time_bake` in
+`src/track.rs`, which also holds the long LAGOON's own records). A bake
+takes about 250 ns a segment on the PC; on the chip it is estimated at
+4 to 7 ms for GLACIER and 18 to 32 ms for LAGOON (ESTIMATE, not
+measured), once per race. On the
+PC each thread has its own buffer, so tests on many threads race
+different tracks at once. A track has fewer than 4,096 segments (32.7
+km), checked while compiling.
 
 ### SPEED FX
 
@@ -652,8 +788,8 @@ same race at all three values, `tests/speed_fx.rs`). With FULL:
   speed: one faint short one there, about five grey ones at the top
   speed, then more, longer and whiter up to 30 at twice the top; during
   a boost or sling half of them take its colour.
-- **Speed gauge**: a bar under the speed, slanted like the shield's
-  bar and the carve marks (every gauge on the bottom row leans
+- **Speed gauge**: a bar under the speed, slanted like the carve
+  marks (every gauge on the bottom row leans
   forwards, at every setting): two thirds of it up to the
   top speed (the mark), the last third up to twice the top, in the
   push's colour (yellow for a pad, the chain level's colour for a
@@ -671,7 +807,7 @@ same race at all three values, `tests/speed_fx.rs`). With FULL:
   level alone ("X3").
 - **Trail and embers**: the engine's flame grows with the speed and
   much more in a boost or sling (and with each chain level), takes the
-  chain level's colour, and splutters when the shield is low; embers
+  chain level's colour; embers
   stream back from it, more and faster with the speed, many more in a
   push (a long chain mixes its levels' colours). Carving, sparks fly
   off the skids, up and out, more by the heat step.
@@ -773,7 +909,7 @@ of both pages works by taps alone and by buttons alone (tested).
   and behind; not near tunnels). A shot follows the leader or now and
   then a ship in a close fight, and cuts after a few seconds, or sooner
   when the ship gets too far, enters a tunnel the camera is not in, or
-  falls. When the race is over (at most 6 minutes) a new one starts.
+  falls. When the race is over (at most 10 minutes) a new one starts.
 - **SHIP**: your ship alone on the chosen track's grid, 12 m before
   the start gantry, turning once every 12 s, bobbing and swaying a
   little, at half its racing height so its shadow stays close. A still
@@ -825,8 +961,8 @@ to the race's worst picture. Time on the chip: NOT CHECKED.
 |---|---|
 | `src/lib.rs` | the console side: input to `Keys`, the palette, the rate it asks for (nothing while still), the log |
 | `src/app.rs` | the screens (title, race, pause, results), the menus, the controls, ticks from the call's time |
-| `src/race.rs` | one race in ticks: handling, walls, jumps and falls, pads, shield, lane, bumps, the rivals, laps, places |
-| `src/track.rs` | the tracks as pieces, baked while compiling into 8 m segments with position, heading, climb, bank, width, racing line and safe speed, and each track's map fit |
+| `src/race.rs` | one race in ticks: handling, walls, jumps and falls, pads, bumps, the rivals, laps, places |
+| `src/track.rs` | the tracks as pieces; the one being raced baked into 8 m segments in RAM with position, heading, climb, bank, width, racing line and safe speed, and its map fit |
 | `src/poly.rs` | CAMBER's choices for the shared 3D library `crates/game-3d` (shared projected corners, polygons cut against five planes with seams that cannot open, the 32-bit lens, models sorted far to near, checked sums) and CAMBER's own counts (`Stats`); the drawing itself is game-3d's, shared with KESTREL |
 | `src/scene.rs` | the backdrop (dithered sky, sun, stars, two rows of far hills, the sea or ground), the track drawn far to near one segment at a time, scenery, ships with their shadow and trail, the cameras |
 | `src/hud.rs` | the race's numbers, the count, the notes, the title's column and pages, the map, the pause menu, the results |
@@ -866,7 +1002,32 @@ estimated before the game had run on the board; the board
 measurements since (2026-11-18 at 30, 2026-11-23 at 60) are under
 "Pictures a second on the board".
 
-**Size on the chip** (COUNTED, `games/build-chip.sh`, with SPEED FX,
+**Size on the chip** (COUNTED, `games/build-chip.sh`, 2026-12-12, with
+LAGOON's new back half of 905 segments): code 80,420 of 81,920 bytes
+(98 %, 1,500 free); data 40,628 of 49,152 (83 %: constants 17,416,
+starting values 1,464, zeroed 21,748, most of it the track buffer);
+room left 10,024 of 131,072; the biggest stack frame (the game's
+`update`) 3,648 bytes. The new back half has fewer pieces (80 for
+the lap, 136 bytes fewer constants) but 101 more segments (2,424 bytes
+more of the buffer). Before it (the same day, after the shield went and
+the rivals' round: the rear push, the new carve rules, the air driving
+and the jump run-up): code 80,432 (1,488 free); data 38,340 (constants
+17,552, zeroed 19,324); room left 12,300. Removing the shield, the limp and the
+recharge lane gave back more than the round added: 168 bytes of code
+and 64 of constants. Before that round, with the flowing long LAGOON
+of 804 segments: code 80,600 (1,320 free); data 38,404 (constants
+17,616); room left 12,068; `update`'s stack frame 3,696. The first long LAGOON (761 segments, 2026-12-11)
+had code 80,588, data 37,228 (constants 17,472, zeroed 18,292), room
+left 13,256. With the `rec` feature it does not fit: code 85,360 (3,440
+past the code slot), data 53,900, room left -8,188 (the link fails;
+COUNTED with the 761-segment lap).
+With the tracks baked in RAM but the short LAGOON (COUNTED, the same
+day): code 80,592, data 22,804 (constants 16,848, zeroed 4,492), room
+left 27,676. The bake took 3,416 bytes of code and 4,488 of zeroed RAM
+and gave back 10,832 of constants: 2,928 bytes more room in all. With
+the `rec` feature then: code 85,400 (3,480 past the code slot), data
+39,476, room left 6,196.
+Before (COUNTED, with SPEED FX,
 the chain, the 40 % wider roads, the map, the catch fence, the dive,
 its cues and charge, and the sound): code 77,176 of 81,920 bytes
 (94 %, 4,744 free); data 29,148 of 49,152 (59 %: constants 27,680,
@@ -949,7 +1110,7 @@ draw, ship, polygon, clipping).
 
 **No cracks between segments.** Two neighbouring segments can cut their
 shared boundary at different points (the stripes near the camera, the
-recharge lane's edge, the plain road far away). Each road strip
+plain road far away; until 2026-12-12 also the recharge lane's edge). Each road strip
 therefore goes through every point either neighbour uses on that
 boundary, so the edges match point for point and no pixel row can slip
 between them. It costs about 2 triangles a picture (MEASURED (PC)). A
@@ -1036,8 +1197,11 @@ a step of 11.7 ms on average and 12.6 at most).
 every race's controls, tick by tick, and when the race ends sends them
 as log lines (`camber: rec H/D/E ...`, each at most 80 characters, 93
 with the firmware's prefix). The header carries the format `VERSION`
-(2), the race `RULES` the game was built with (3: chained slings, heat
-lost only at a wall; 2 was the rebuilt rivals),
+(2), the race `RULES` the game was built with (6 since 2026-12-12: no
+shield, a hard wall hit costs one chain level, the sideways push in
+nose-to-tail bumps, the rivals' new carve and the long LAGOON; 5 the
+dive's charge, 4 the catch fence and the dive, 3 chained slings and
+heat lost only at a wall, 2 the rebuilt rivals),
 track, class, mode, the CATCH-UP setting (0 OFF, 1 LIGHT), seed, steps
 and the race check. `examples/rec` decodes a captured log, checks its
 CRC and replays it; it refuses a recording of another format version
@@ -1072,13 +1236,13 @@ cargo test --offline --locked --all-features
 | `tests/controls.rs` | the title, pause and results menus by keys and by touch (every line of both title pages), every race control, a whole race by touch alone on every track |
 | `tests/title.rs` | the RACE backdrop's cameras keep the followed ship in sight right of the menu, never stand on the road or in a tunnel's wall; three minutes of title write no best lap and no log line |
 | `tests/backdrop.rs` | both backdrops: settings keep their values across OPTIONS and back (by buttons and by taps); PLAY starts the same race (RACE and TIME TRIAL, 70 s compared call by call: race, camera, picture, logs) after RACE, SHIP, or a track changed and back; the same keys give the same title pictures; ten minutes of title switching track, class and backdrop: no panic, no log, no best, no camera in the road or a tunnel's wall, the SHIP camera on the road behind the ship |
-| `tests/carve.rs` | the carve: a press at speed starts it with no kick (not slower, not in the air, not a held button), the way (stick, then button; both buttons in the middle: none), one at a time and never turned back, heat never above the real turn (path and road) and wiggling no faster than holding, a straight alone never past step 1 (every track, straight and corner), the sling by step (stronger and longer) and nothing below step 1, letting go costs no more than coasting (the settle), a tap pays nothing and costs little, a hard wall hit ends it and a brush does not, no carve grip in the air, the air and a crawl end it, B brakes and L / R do not, the touch strip; the reward (each step stronger and longer, row B's numbers, stronger than last round's D at every step, the heat steps unchanged); the air brake stops the sling's push at every step while its time runs on; the chain (a let-go during a sling adds its time up to `CHAIN_TICKS` and its step up to `CHAIN_MAX`; each level faster; a hard wall hit costs one level, the last ends it); heat lost only at a wall (stick held against the carve on LAGOON and FURNACE) |
+| `tests/carve.rs` | the carve: a press at speed starts it with no kick (not slower, not in the air, not a held button), the way (stick, then button; both buttons in the middle: none), one at a time and never turned back, heat never above the real turn (path and road) and wiggling no faster than holding, a straight alone never past step 2 (step 1 before the road at WIDEN 210; every track, straight and corner), the sling by step (stronger and longer) and nothing below step 1, letting go costs no more than coasting (the settle), a tap pays nothing and costs little, a wall (hard or a brush) never ends it, no carve grip in the air, the air and a crawl end it, B brakes and L / R do not, the touch strip; the reward (each step stronger and longer, row B's numbers, stronger than last round's D at every step, the heat steps unchanged); the air brake stops the sling's push at every step while its time runs on; the chain (a let-go during a sling adds its time up to `CHAIN_TICKS` and its step up to `CHAIN_MAX`; each level faster; a hard wall hit costs one level, the last ends the sling); heat lost only at a wall (stick held against the carve on LAGOON and FURNACE) |
 | `tests/laps.rs` | with the reward, a good carver's best flying laps at least 9 % faster than the clean driver's on the three tracks, and abuse on the straights and taps in the corners no faster over three laps (runs every time); and, with `-- --ignored`: the reward table for six scripted drivers (`reward_table`; `CAMBER_DRIVERS`, `CAMBER_PATHS`, `CAMBER_CLASS`), the rivals and the three model players' places (`rivals_and_places`; `CAMBER_SEEDS`, `CAMBER_PLACE_SEEDS`), lap times and pictures (`CAMBER_DRIFT_OUT`, `CAMBER_DRIFT_TAG`), and the computer's pilot taking over your ship after the finish (`handover`: swings, stick and roll flips, knocks, 150 ticks after the finish) |
 | `tests/steer.rs` | measurements only (`-- --ignored`; `CAMBER_STEER_OUT`, `CAMBER_STEER_TAG`): the pilot alone on a GLACIER straight with a flat racing line, started 3 m off it at 58 to 126 m/s (`straight_bench`: overshoot, time to settle, swing left, stick flips); whole races with eight computer-driven ships (`rivals_steer`: finish times, walls, falls, pads, stick and roll flips, distance from the line on plain road); the PC's time for a race tick (`pilot_time`); how far the baked racing line moves from one segment to the next (`line_steps`) |
-| `tests/rivals.rs` | the rivals carve in every class up to their class's step (STEADY only step 1, BRISK up to 2, WILD to 3) and the harder class carves more corners; a rival presses only at speed, with room to both walls and after its rest; it presses with the stick in the middle, only in a corner that turns enough over the next 64 m (or, since the rebuild, a shorter one it comes to over its plan's speed), and holds or lets go exactly by the rules (corner ended, a wall near, step reached below step 3, stick against: each seen); at least a quarter of the carves the rivals pick pay a sling in every class and track (STEADY on FURNACE: at least 12 %; the carves for the grip counted apart); a rival moves exactly as the player's ship would with the same controls (over 165,000 ticks compared); the reward gives its sling time to every ship (four grids of every track); rivals pull no air brake on one side; `carve_stick` gives back the carve's rate; a carving rival shows the sparks, and still shows at least 4 pixels of them at 20 and 40 m on every track and detail (`CAMBER_SPARK_PICS` saves the pictures) |
+| `tests/rivals.rs` | the rivals carve in every class up to their class's step (STEADY only step 1, BRISK up to 2, WILD to 3) and the harder class carves more corners; a rival presses only at speed, with room to both walls and after its rest (a quarter of it into a carve the other way); it presses with the stick in the middle, only in a corner that turns enough over the next 64 m (or, since the rebuild, a shorter one it comes to over its plan's speed), and holds or lets go exactly by the rules (corner ended, a wall near, step reached below step 3, stick against: each seen); at least a quarter of the carves the rivals pick pay a sling in every class and track (STEADY on FURNACE: at least 10 %; the carves for the grip counted apart); a rival moves exactly as the player's ship would with the same controls (over 165,000 ticks compared); the reward gives its sling time to every ship (four grids of every track); rivals pull no air brake on one side; `carve_stick` gives back the carve's rate; a carving rival shows the sparks, and still shows at least 4 pixels of them at 20 and 40 m on every track and detail (`CAMBER_SPARK_PICS` saves the pictures) |
 | `tests/dive.rs` | the catch fence (over it a ship flies out, explodes and is put back; below it and in a tunnel the wall holds); the dive: falls faster, charges by its fall, held to the ground pays at the let-go on the road (at the latest after `DIVE_KEEP`), pressed again goes on charging, GOOD and PERFECT pay more than holding it down, a bigger flight pays more, a low hop pays nothing, each pay's sling ticks are its step's and 4 a metre; a dive too young to pay is never cued as one; the look ahead says each let-go's grade beforehand, on drops and on the rivals' real flights |
-| `tests/pace.rs` | no rival flies faster than the player's ship could (its pace never over 1024, never over the longest sling chain's top on the flat); the catch-up stays inside its size (exactly 2.0 % at full distance, nothing within 40 m, both ways, nothing outside the running race); the same race runs the same every time; the classes and the fronts and the pack come in order; the player's ship eases round after its finish on every track, class and grid (no carve, no air brake alone, no wall, no fall, at most 2 stick swings in 20 s, cruising at about half the top); a long run over every track, class, grid and both catch-up settings: no rival stuck (a ship just put back after a fall or a fly-out not counted while it starts again), none held at a wall 1.5 s, at most 16 falls in the 126 races (GLACIER's gap) and 24 fly-outs over the catch fence (16 measured); the PC's time for a race tick (`step_time`, `-- --ignored`) |
-| `tests/contacts.rs` | hard wall hits and rival-to-rival contacts, rivals alone, seven races a cell, against the numbers before the rebuild: fewer wall hits in every class, no more contacts in all (the table: `contacts_table`, printed with `--nocapture`) |
+| `tests/pace.rs` | no rival flies faster than the player's ship could (its pace never over 1024, never over the longest sling chain's top on the flat); the catch-up stays inside its size (exactly 2.0 % at full distance, nothing within 40 m, both ways, nothing outside the running race; a slow class's full pace on the run-up to a jump's gap left out); the same race runs the same every time; the classes and the fronts and the pack come in order; the player's ship eases round after its finish on every track, class and grid (no carve, no air brake alone, no wall, no fall, at most 2 stick swings in 20 s, cruising at about half the top); a long run over every track, class, grid and both catch-up settings: no rival stuck (a ship just put back after a fall or a fly-out not counted while it starts again), none held at a wall 1.5 s, at most 16 falls in the 126 races (GLACIER's gap; 7 measured on 2026-12-12) and 40 fly-outs over the catch fence (30 measured on 2026-12-12, mostly WILD off GLACIER's first crest); the PC's time for a race tick (`step_time`, `-- --ignored`) |
+| `tests/contacts.rs` | hard wall hits and rival-to-rival contacts, rivals alone, seven races a cell, against the numbers before the rebuild: fewer wall hits in every class, no more contacts in all (the table: `contacts_table`, printed with `--nocapture`); a faster ship behind (60 against 36 m/s, nose to tail, on a straight of every track that has one, from the same line, a little to the side and the other side) is shoved aside by one bump (at most 15 ticks of contact) and is past within 1 s |
 | `tests/pictures.rs` | four pictures of the rebuilt rivals (grid, a fight in a corner, results, the CATCH-UP line; `-- --ignored`, `CAMBER_PICTURES=<dir>`); the backdrops (`backdrop_pictures`, `CAMBER_BACKDROP_PICTURES=<dir>`: SHIP at 8 angles on each track, the OPTIONS page at both values, 4 moments of RACE) |
 | `tests/rec.rs` | (feature `rec`) every track, class and mode replays step by step, falls, noisy and slow races, a full buffer, damaged captures refused, a version 1 header and other rules refused, a race left at its first tick does not hide the next one, the game itself logs a recording that replays |
 | `tests/sound.rs` | the sound: a whole race queues the count, GO, the laps and the finish in order; the bank is handed once per song change (each track's song, the title swapping it with TRACK, a race keeping its track's); both banks are whole and share their effects; the song starts from its hook on the title and from the count-in in a race; the engine's tones climb with the speed; the pause lets the engine go and lowers the song; AUDIO OFF stops the song and plays nothing more; no call fills its whole list of commands |
@@ -1090,7 +1254,7 @@ cargo test --offline --locked --all-features
 | `tests/speed_fx.rs` | SPEED FX: the same race at OFF, LIGHT and FULL on every track; OFF never moves the lens or shakes; FULL widens the lens with the speed and brings it back, flashes and keeps the palette (`-- --ignored`: pictures of cruising, carves, boosts and every chain level to `.local/camber/shots/fx_*.png`) |
 | `tests/cost.rs` | the work and the sent pixels of every setting (the table above) |
 | `tests/shots.rs` | pictures to look at, each moment from all three views (`-- --ignored`; written to `.local/camber/shots`) |
-| `tests/diag.rs` | where the rivals lose their shields, the tracks' lengths (`-- --ignored`) |
+| `tests/diag.rs` | where the rivals touch the walls (new touches by segment, and bumps), the tracks' lengths (`-- --ignored`) |
 
 The long fuzz run, with overflow checks and debug assertions:
 

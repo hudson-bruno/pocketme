@@ -1,14 +1,14 @@
 //! [`NAME`]: 3D hover-ship racing. Eight ships, three laps, three tracks
-//! with banked turns, hills, tunnels and a jump; boost pads, a shield
-//! that walls wear down and a lane that fills it again.
+//! with banked turns, hills, tunnels and a jump; boost pads, the carve
+//! and its sling chain, and walls that cost speed (and the chain).
 //!
 //! How it is built (README.md has the rules and the controls):
 //!
 //! * [`fixed`]: whole-number maths (angles, sine, matrices, roots).
-//! * [`track`]: the tracks as pieces, baked at compile time into
-//!   segments of 8 m with their racing line and safe speed.
+//! * [`track`]: the tracks as pieces; the one being raced is baked into
+//!   segments of 8 m in RAM, with its racing line and safe speed.
 //! * [`race`]: one race in fixed ticks of 1/60 s: handling, walls,
-//!   jumps, the shield, the rivals, laps and places.
+//!   jumps, bumps, the rivals, laps and places.
 //! * [`poly`]: the polygon renderer (clipping, projection, triangles,
 //!   models sorted far to near).
 //! * [`scene`]: the backdrop, the track, the scenery and the ships.
@@ -26,6 +26,11 @@
 //! No heap, no floating point, no `unsafe`.
 
 #![no_std]
+
+// The PC only: each thread's own baked track (`track`), so tests on many
+// threads never share one. The chip build has no `std`.
+#[cfg(not(target_os = "none"))]
+extern crate std;
 
 pub mod app;
 pub mod art;

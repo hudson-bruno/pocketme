@@ -72,7 +72,7 @@ use game_kit::sound::{Instrument, REST, Song};
 const I: Instrument = Instrument::NONE;
 
 // Instrument numbers (CAMBER's effects use 0..=10).
-const KICK: u8 = 11;
+pub const KICK: u8 = 11;
 const CLAP: u8 = 12;
 const HAT: u8 = 13;
 // 14: the open hat, played with `i14` inside the hat patterns.

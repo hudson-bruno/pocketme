@@ -8,9 +8,9 @@ use game_kit::{Frame, Touch, button};
 
 use crate::art;
 use crate::bank::{
-    S_BACK, S_BOOST, S_COUNT, S_DIVE_EARLY, S_DIVE_GOOD, S_DIVE_LATE, S_DIVE_PERFECT, S_EXPLODE,
-    S_FENCE, S_FINAL, S_FINISH, S_GO, S_LAND, S_LAP, S_MOVE, S_OK, S_RESPAWN, S_SCRAPE, S_SLING,
-    S_WALL,
+    S_BACK, S_COUNT, S_DIVE_EARLY, S_DIVE_GOOD, S_DIVE_LATE, S_DIVE_PERFECT, S_EXPLODE, S_FENCE,
+    S_FINAL, S_FINISH, S_GO, S_LAND, S_LAP, S_MOVE, S_OK, S_RESPAWN, S_SCRAPE, S_WALL,
+    boost_sounds, sling_sounds,
 };
 use crate::hud;
 use crate::poly::Stats;
@@ -707,7 +707,7 @@ impl App {
                     knock = 2;
                     if fx != SpeedFx::Off {
                         self.flash = FLASH_TICKS;
-                        self.flash_c = art::SHIELD_LOW;
+                        self.flash_c = art::RED;
                     }
                     self.note = Note::Out;
                     self.note_t = 0;
@@ -762,7 +762,9 @@ impl App {
                         self.note = Note::Boost;
                         self.note_t = 0;
                     }
-                    self.sound(S_BOOST, 0);
+                    for &(n, pitch) in boost_sounds() {
+                        self.sound(n, pitch);
+                    }
                     self.body.punch();
                     kick = kick.max(6 * 16);
                 }
@@ -796,8 +798,9 @@ impl App {
                 self.flash = FLASH_TICKS;
                 self.flash_c = art::CHAIN[usize::from(chain)];
             }
-            // Each level of the chain a whole tone higher.
-            self.sound(S_SLING, i16::from(chain - 1) * 2 * 256);
+            for &(n, pitch) in sling_sounds(chain) {
+                self.sound(n, pitch);
+            }
         }
         let sh = &self.race.ships[0];
         self.last_sling = sh.sling;

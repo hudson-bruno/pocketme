@@ -1,6 +1,7 @@
 //! One race in fixed ticks of 1/60 s: hover handling, walls, jumps and
-//! falls, boost pads, the shield and the recharge lane, bumps between
-//! ships, the rivals' driving, laps and places.
+//! falls, boost pads, bumps between ships, the rivals' driving, laps and
+//! places. There is no shield (taken out at the owner's word on
+//! 2026-12-12): a wall costs speed and a hard hit one level of the sling's chain.
 //!
 //! Everything is worked out in the track's own frame: `s` along the
 //! middle of the road (fine units, 1/65536 m), `x` across it (right is
@@ -11,7 +12,7 @@
 //! not steer drifts to the outside of a turn, as it should.
 
 use crate::fixed::{atan2, cos, hash, isqrt, sin, turn};
-use crate::track::{CHARGE, FM, GAP, ROOF, SEG_BITS, TRACKS, Track, WALL_L, WALL_R};
+use crate::track::{FM, GAP, ROOF, SEG_BITS, TRACKS, Track, WALL_L, WALL_R};
 
 /// Ships in a race (the player and seven rivals).
 pub const SHIPS: usize = 8;
@@ -31,6 +32,24 @@ pub const HOVER: i32 = FM * 6 / 10;
 pub const SHIP_HW: i32 = FM * 13 / 10;
 const BUMP_S: i32 = FM * 42 / 10;
 const BUMP_X: i32 = FM * 24 / 10;
+/// A nose-to-tail bump pushes the ship behind sideways at least this
+/// fast across the road, the one in front a third of it the other way
+/// ([`Race::bumps`]), on top of the shove.
+const REAR_PUSH: i32 = mps(3);
+/// One nose-to-tail bump shoves the ship behind sideways clear of the
+/// tail (the overlap and this much more) in about a sixth of a second,
+/// as in a kart game, and the one in front a third of that the other
+/// way (the owner, 2026-12-12: "focus more on pushing to the side in a
+/// single bump"; before, the push alone took several bumps, each
+/// costing speed).
+const REAR_CLEAR: i32 = FM / 2;
+/// The share of the speed difference (tenths) a nose-to-tail bump takes
+/// from the ship behind (the one ahead gets half of it), once a bump
+/// (not again while its shove runs): 3, so a bump costs little speed
+/// (6 a tick of contact before).
+const REAR_LOSS: i32 = 3;
+/// Closer than this across the road, a ship is right behind the other.
+const REAR_SAME: i32 = FM / 4;
 /// Gravity (an arcade 15 m/s^2) in fine units a tick a tick.
 const GRAV: i32 = 15 * FM / 3600;
 /// The tunnel roof: a ship never rises above this.
@@ -57,10 +76,13 @@ const PSI_MAX: i32 = 70 * 65_536 / 360;
 const FOLLOW_CLOSE: i32 = 30;
 /// Ticks of a boost pad's push.
 pub const BOOST_TICKS: u8 = 75;
-/// The shield's top.
-pub const SHIELD_MAX: i16 = 1000;
-/// Below this the ship limps (and until it is back above [`LIMP_END`]).
-const LIMP_END: i16 = 250;
+/// A pad's top, in 1024ths of the top the ship has without it: 145 %.
+/// It multiplies the sling's top too, so a pad taken in a sling sends
+/// the ship past the chain's own top (the owner asked for a bigger
+/// kick, 2026-12-12).
+pub const BOOST_TOP: i32 = 1485;
+/// The kick a pad gives at once, in 1024ths of the ship's own top: 15 %.
+pub const BOOST_KICK: i32 = 154;
 /// Ticks a falling ship falls before it is put back.
 const FALL_TICKS: u8 = 40;
 
@@ -227,8 +249,9 @@ pub const REWARD: Reward = Reward {
 /// a sling still runs adds to it instead of replacing it. Its ticks are
 /// added (at most [`CHAIN_TICKS`], 8 s) and its step is added to the
 /// chain's level (at most [`CHAIN_MAX`]); a let-go with no sling running
-/// starts at its own step, as before. A hard wall hit costs one level (at
-/// level 1 it ends the sling); a fall ends it.
+/// starts at its own step, as before. A hard wall hit (over
+/// [`CARVE_WALL_SPEED`] across the road) costs the chain one level (the
+/// last level ends the sling); a fall ends it.
 pub const CHAIN_MAX: u8 = 6;
 /// Each level's top, 1024ths of the ship's own top: levels 1..3 are the
 /// reward's steps, 4..6 go on to 186 %.
@@ -341,7 +364,7 @@ pub const SKILLS: [Skill; 3] = [
         step: 1,
         room: FM * 3,
         rest: 40,
-        turn: 6_000,
+        turn: 4_000,
         dare: 940,
         brake: 12,
         sling_brake: 3,
@@ -353,7 +376,7 @@ pub const SKILLS: [Skill; 3] = [
         step: 2,
         room: FM * 3,
         rest: 30,
-        turn: 6_000,
+        turn: 4_000,
         dare: 1_100,
         brake: 12,
         sling_brake: 5,
@@ -373,6 +396,20 @@ pub const SKILLS: [Skill; 3] = [
         need: true,
     },
 ];
+
+/// In the air a rival aims at the road twice as far ahead as on it (in
+/// ticks of its speed, 21 on the road), where it will come down, and
+/// brakes where the road turns more than [`AIR_TURN`] (angle units)
+/// within its next second of travel ([`Race::drive_plain`]).
+const AIR_LOOK: i32 = 42;
+const AIR_TURN: i32 = 3_000;
+/// A rival keeps its speed for a jump's gap from this many segments
+/// (8 m) before it ([`Race::drive_plain`]).
+const JUMP_LOOK: usize = 6;
+/// The run-up to a jump's gap in segments (8 m): a rival's pace that
+/// tops out under [`CRUISE_JUMP_SPEED`] is raised to 1024 there
+/// ([`Race::pace_of`]).
+pub const JUMP_RUN: usize = 20;
 
 /// A rival steers round a ship ahead from 16 m, and from as far as it
 /// covers in this many ticks at the speed it closes with.
@@ -422,17 +459,6 @@ impl Class {
             Class::Brisk => 1,
             Class::Wild => 2,
         }]
-    }
-
-    /// What a wall costs the shield, in quarters of the full cost: half
-    /// in the easy class, so a beginner who scrapes along does not end up
-    /// limping for the rest of the race.
-    fn harm(self) -> i32 {
-        match self {
-            Class::Steady => 2,
-            Class::Brisk => 4,
-            Class::Wild => 4,
-        }
     }
 }
 
@@ -543,8 +569,6 @@ pub struct Ship {
     pub psi: i32,
     /// How fast the nose turns now (angle units a tick).
     pub rate: i32,
-    pub shield: i16,
-    pub limp: bool,
     /// Ticks of boost left.
     pub boost: u8,
     /// Ticks fallen (0: not falling).
@@ -588,8 +612,15 @@ pub struct Ship {
     /// the path.
     pub settle: u8,
     pub lean: i32,
-    /// Ticks since the last carve ended (at most 255; a pilot's rest).
+    /// Ticks since the last carve ended (at most 255; a pilot's rest),
+    /// and that carve's side (-1 left, 1 right, 0 none yet).
     pub rest: u8,
+    pub last: i8,
+    /// What is left of a nose-to-tail bump's shove (fine units across
+    /// the road, the way it goes): a quarter of it moves the ship each
+    /// tick, so one bump sets it clear of the tail without a lasting
+    /// slide ([`Race::bumps`]).
+    pub shove: i32,
     /// Ticks off the ground in this flight (at most 255), and whether it
     /// went [`DIVE_HIGH`] above the hover height.
     pub fly: u8,
@@ -626,8 +657,6 @@ impl Ship {
             vh: 0,
             psi: 0,
             rate: 0,
-            shield: SHIELD_MAX,
-            limp: false,
             boost: 0,
             fall: 0,
             ghost: 0,
@@ -657,6 +686,8 @@ impl Ship {
             settle: 0,
             lean: 0,
             rest: 0,
+            last: 0,
+            shove: 0,
             fly: 0,
             high: false,
             peak: 0,
@@ -1113,8 +1144,25 @@ impl Race {
     // ---- Moving one ship ---------------------------------------------------
 
     /// Ship `i`'s pace now (1/1024 of the class's top and plan): its own,
-    /// changed by the catch-up for a rival (see [`CatchUp`]).
+    /// changed by the catch-up for a rival (see [`CatchUp`]). On the
+    /// run-up to a jump's gap ([`JUMP_RUN`] segments) a pace that tops
+    /// out under [`CRUISE_JUMP_SPEED`] is raised to 1024: slow rivals
+    /// fell in there (STEADY's pack on GLACIER, at 43 to 47 m/s).
     pub fn pace_of(&self, i: usize) -> i32 {
+        let p = self.pace_free(i);
+        let tr = self.tr();
+        let k = tr.index(self.ships[i].s);
+        if p < 1024
+            && self.class.top() * p / 1024 < CRUISE_JUMP_SPEED
+            && (0..=JUMP_RUN).any(|n| tr.seg(k + n).kind & GAP != 0)
+        {
+            1024
+        } else {
+            p
+        }
+    }
+
+    fn pace_free(&self, i: usize) -> i32 {
         let sh = &self.ships[i];
         let p = i32::from(sh.pace);
         let me = &self.ships[0];
@@ -1140,7 +1188,6 @@ impl Race {
         let tr = self.tr();
         let len = tr.len();
         let top = self.class.top();
-        let harm = self.class.harm();
         let tick = self.tick;
         let rw = REWARD;
         let mut ev: Option<Ev> = None;
@@ -1153,6 +1200,7 @@ impl Race {
             let was = sh.ctl.carve;
             sh.ctl = ctl;
             sh.rest = if sh.carve != 0 {
+                sh.last = sh.carve;
                 0
             } else {
                 sh.rest.saturating_add(1)
@@ -1344,14 +1392,7 @@ impl Race {
             }
             // Thrust, drag and the air brakes, along the nose.
             let mut vtop = top * pace / 1024;
-            if sh.limp {
-                vtop = vtop * 6 / 10;
-            }
             let own_top = vtop;
-            if sh.boost > 0 {
-                vtop = vtop * 13 / 10;
-                sh.boost -= 1;
-            }
             // The sling pushes for its ticks, but not while an air brake
             // is on: its ticks run on, so braking for the next corner
             // costs the push and the brake always works.
@@ -1367,6 +1408,11 @@ impl Race {
                     sh.chain = 0;
                     sh.sling_full = 0;
                 }
+            }
+            // A pad's push, over whatever top the ship has (a sling's too).
+            if sh.boost > 0 {
+                vtop = vtop * BOOST_TOP / 1024;
+                sh.boost -= 1;
             }
             if (ctl.thrust || slinging) && grounded {
                 let k = if sh.boost > 0 { 40 } else { 96 };
@@ -1483,7 +1529,7 @@ impl Race {
                 ev = Some(Ev::Fell { ship: i as u8 });
             }
 
-            // Walls: the ship is held inside, bounced off and loses shield.
+            // Walls: the ship is held inside and bounced off (slower).
             let half = at.half * 256;
             let lim = (half - SHIP_HW).max(0);
             let mut wall_hit = 0;
@@ -1553,10 +1599,15 @@ impl Race {
                     }
                 }
             }
-            if wall_into > CARVE_WALL_SPEED {
-                // A hard hit ends a carve; its heat is lost. It also costs
-                // a running sling one level of its chain (the last ends it).
-                sh.lose_carve();
+            if wall_into > CARVE_WALL_SPEED && sh.hit == 0 {
+                // A hard hit costs a running sling one level of its chain
+                // (the last ends it): the owner wants a hit to take a step
+                // off, not the whole chain, and to keep the carve going
+                // (2026-12-12; the wall's push still turns the path back
+                // and takes that heat away, below). One level a hit: the
+                // ticks right after it (`hit`) cost nothing more. It
+                // still ends a let-go's settle (no slip turned into a wall).
+                sh.settle = 0;
                 if sh.sling > 0 {
                     let l = sh.chain.max(sh.sling_step);
                     if l <= 1 {
@@ -1581,8 +1632,8 @@ impl Race {
                 let v = mag(sh.vf, sh.vl).min(i64::from(CARVE_FULL_SPEED));
                 let gain = i64::from(turned) * v / i64::from(CARVE_FULL_SPEED);
                 // Heat never goes down while the carve lasts, except when
-                // a wall pushes the path back (a brush; a hard hit ended
-                // the carve above): leaning against the carve through the
+                // a wall pushes the path back (a brush or a hard hit; the
+                // carve goes on through both): leaning against the carve through the
                 // next bend costs nothing (the owner's rule, 2026-12-10).
                 let gain = if wall_into > 0 { gain } else { gain.max(0) };
                 sh.heat = (i64::from(sh.heat) + gain).clamp(0, i64::from(HEAT_3)) as i32;
@@ -1592,29 +1643,19 @@ impl Race {
                     ev = Some(Ev::Wall { ship: i as u8 });
                 }
                 sh.hit = 8;
-                let cost = (wall_hit * harm / 4).max(1);
-                sh.shield = (sh.shield - cost as i16).max(0);
             }
 
-            // Pads and the recharge lane (on the road, low enough).
-            if sh.h < HOVER + FM && floor {
-                if seg.kind & crate::track::BOOST != 0 {
-                    let pad = i32::from(seg.pad) * FM / 2;
-                    if (sh.x - pad).abs() < FM * 17 / 10 {
-                        if sh.boost < BOOST_TICKS - 10 {
-                            ev = Some(Ev::Boost { ship: i as u8 });
-                        }
-                        sh.boost = BOOST_TICKS;
+            // Pads (on the road, low enough).
+            if sh.h < HOVER + FM && floor && seg.kind & crate::track::BOOST != 0 {
+                let pad = i32::from(seg.pad) * FM / 2;
+                if (sh.x - pad).abs() < FM * 17 / 10 {
+                    if sh.boost < BOOST_TICKS - 10 {
+                        ev = Some(Ev::Boost { ship: i as u8 });
+                        // The kick: speed at once, along the nose.
+                        sh.vf += top * pace / 1024 * BOOST_KICK / 1024;
                     }
+                    sh.boost = BOOST_TICKS;
                 }
-                if seg.kind & CHARGE != 0 && sh.x < -half + FM * 35 / 10 {
-                    sh.shield = (sh.shield + 4).min(SHIELD_MAX);
-                }
-            }
-            if sh.shield == 0 {
-                sh.limp = true;
-            } else if sh.shield > LIMP_END {
-                sh.limp = false;
             }
             if floor && sh.h >= 0 && seg.kind & GAP == 0 {
                 sh.safe = sh.s;
@@ -1671,6 +1712,29 @@ impl Race {
     fn bumps(&mut self) {
         let n = usize::from(self.n);
         let len = self.tr().len();
+        // The shoves of earlier bumps: a quarter of what is left a tick,
+        // never past the road's edge.
+        for i in 0..n {
+            let sh = &self.ships[i];
+            if sh.shove == 0 {
+                continue;
+            }
+            if sh.fall > 0 || sh.out != 0 || sh.finished() {
+                self.ships[i].shove = 0;
+                continue;
+            }
+            let lim = (self.tr().at(sh.s).half * 256 - SHIP_HW).max(0);
+            let step = sh.shove / 4 + sh.shove.signum();
+            let step = if step.abs() > sh.shove.abs() {
+                sh.shove
+            } else {
+                step
+            };
+            let sh = &mut self.ships[i];
+            let x = (sh.x + step).clamp(-lim, lim);
+            sh.shove = if x == sh.x + step { sh.shove - step } else { 0 };
+            sh.x = x;
+        }
         for a in 0..n {
             for b in a + 1..n {
                 let (sa, sb) = (&self.ships[a], &self.ships[b]);
@@ -1707,32 +1771,95 @@ impl Race {
                     self.ships[a].set_v_track(va, mid - push);
                     self.ships[b].set_v_track(vb, mid + push);
                 } else {
-                    // Nose to tail: the one behind gives speed to the one
-                    // ahead.
+                    // Nose to tail: the one behind gives a little speed to
+                    // the one ahead, and (2026-12-12) both are pushed
+                    // sideways, the one behind clear of the tail in one
+                    // bump, so a faster ship slides past instead of
+                    // hitting the tail again and again.
                     let sgn = if ds >= 0 { 1 } else { -1 };
                     self.ships[a].s -= sgn * (os / 2 + 1);
                     self.ships[b].s += sgn * (os / 2 + 1);
                     let (back, front) = if ds >= 0 { (a, b) } else { (b, a) };
                     let (vback, vfront) = if ds >= 0 { (va, vb) } else { (vb, va) };
                     if vback > vfront {
-                        let d = (vback - vfront) * 6 / 10;
-                        let xs = if ds >= 0 { (xa, xb) } else { (xb, xa) };
-                        self.ships[back].set_v_track(vback - d, xs.0);
-                        self.ships[front].set_v_track(vfront + d / 2, xs.1);
+                        let (xback, xfront) = if ds >= 0 { (xa, xb) } else { (xb, xa) };
+                        // A new bump (no shove running): the speed it
+                        // costs, and the shove that sets it clear.
+                        let new = self.ships[back].shove == 0;
+                        let side = if new {
+                            self.rear_side(back, front, xback)
+                        } else {
+                            self.ships[back].shove.signum()
+                        };
+                        let d = if new {
+                            (vback - vfront) * REAR_LOSS / 10
+                        } else {
+                            0
+                        };
+                        if new {
+                            let clear = ox + REAR_CLEAR;
+                            let sb = self.shove_room(back, side, clear * 3 / 4);
+                            let sf = self.shove_room(front, -side, clear / 4);
+                            self.ships[back].shove = sb;
+                            if self.ships[front].shove == 0 {
+                                self.ships[front].shove = sf;
+                            }
+                        }
+                        let xback = self.side_push(back, side, xback, REAR_PUSH);
+                        let xfront = self.side_push(front, -side, xfront, REAR_PUSH / 3);
+                        self.ships[back].set_v_track(vback - d, xback);
+                        self.ships[front].set_v_track(vfront + d / 2, xfront);
                     }
                 }
                 for k in [a, b] {
-                    let sh = &mut self.ships[k];
-                    if sh.hit == 0 {
-                        sh.shield = (sh.shield - 6).max(0);
-                    }
-                    sh.hit = 8;
+                    self.ships[k].hit = 8;
                 }
                 for k in [a, b] {
                     wrap(&mut self.ships[k], len);
                 }
             }
         }
+    }
+
+    /// The way (-1 left, 1 right) a nose-to-tail bump pushes the ship
+    /// `back` behind the ship `front`: away from the other's side; right
+    /// behind it (within [`REAR_SAME`]) the way it already slides (`vx`,
+    /// across the road), and with no slide either towards the side with
+    /// more road.
+    fn rear_side(&self, back: usize, front: usize, vx: i32) -> i32 {
+        let (b, f) = (&self.ships[back], &self.ships[front]);
+        let dx = b.x - f.x;
+        if dx.abs() > REAR_SAME {
+            dx.signum()
+        } else if vx.abs() > mps(1) / 2 {
+            vx.signum()
+        } else if b.x > 0 {
+            -1
+        } else {
+            1
+        }
+    }
+
+    /// A shove of ship `i` the way `side` (-1 left, 1 right) of `by` fine
+    /// units, no more than its room to the road's edge on that side.
+    fn shove_room(&self, i: usize, side: i32, by: i32) -> i32 {
+        let sh = &self.ships[i];
+        let lim = (self.tr().at(sh.s).half * 256 - SHIP_HW).max(0);
+        let room = (lim - sh.x * side).max(0);
+        side * by.min(room)
+    }
+
+    /// Ship `i`'s speed across the road `vx` after a bump's push the way
+    /// `side` of at least `push`: no more than lets it slide (its grip
+    /// takes about 12 ticks' worth of the push) half the room it has to
+    /// the road's edge on that side, so a push never throws it into a
+    /// wall or off an open edge.
+    fn side_push(&self, i: usize, side: i32, vx: i32, push: i32) -> i32 {
+        let sh = &self.ships[i];
+        let lim = (self.tr().at(sh.s).half * 256 - SHIP_HW).max(0);
+        let room = (lim - sh.x * side).max(0);
+        let push = push.min(room / 24);
+        if vx * side < push { side * push } else { vx }
     }
 
     // ---- The rivals ---------------------------------------------------------
@@ -1809,7 +1936,16 @@ impl Race {
         // Over its plan for the corner (no thrust, maybe braking): a carve
         // takes the corner without the grip running out.
         let need = !c.thrust && sk.need;
-        if sh.rest > sk.rest
+        // The rest is for the same side again; into a corner the other
+        // way (an S) a quarter of it (fewer wall hits on FURNACE; the
+        // braking at LAGOON's side changes is mostly the wait for the
+        // next corner to reach CARVE_BEND, not the rest).
+        let rest = if i32::from(sh.last) == -b.signum() {
+            sk.rest / 4
+        } else {
+            sk.rest
+        };
+        if sh.rest > rest
             && b.abs() > CARVE_BEND
             && (need || bend(8) * b.signum() >= sk.turn)
             && sh.vf > CARVE_START_SPEED + FM / 6
@@ -1831,16 +1967,20 @@ impl Race {
     }
 
     /// The computer's driving for ship `i` without the carve: follow the
-    /// racing line in its own lane, look for room to pass, take boost pads
-    /// and the recharge lane when the shield is low, and brake for what
-    /// the bake says each turn allows.
+    /// racing line in its own lane, look for room to pass, take boost pads,
+    /// and brake for what the bake says each turn allows.
     pub fn drive_plain(&self, i: usize) -> Ctl {
         let tr = self.tr();
         let len = tr.len();
         let sh = &self.ships[i];
         let (vs, _) = sh.v_track();
         let v = vs.max(mps(10));
-        let look = FM * 10 + v * 21;
+        let air = sh.h >= HOVER + FM * 3 / 10;
+        let look = if air {
+            FM * 10 + v * AIR_LOOK
+        } else {
+            FM * 10 + v * 21
+        };
         let st = sh.s + look;
         let at = tr.at(st);
         // The narrowest of here, halfway and the look point: a road that
@@ -1869,11 +2009,6 @@ impl Race {
                 break;
             }
             k += 1;
-        }
-        // The recharge lane close ahead.
-        let ahead = tr.seg(at.seg);
-        if sh.shield < 400 && ahead.kind & CHARGE != 0 {
-            tx = -real + FM * 2;
         }
         // Room to pass: steer round a ship close ahead. And no ramming:
         // a ship ahead in this one's own track (it would touch it as it
@@ -1932,7 +2067,16 @@ impl Race {
             sh.vl
         };
         let travel = sh.psi + (i64::from(slip) * 10_430 / i64::from(sh.vf.max(mps(30)))) as i32;
-        let want_rate = if sh.carve == 0 {
+        // In the air the path hardly turns (the grip is a sixteenth of the
+        // road's) but the nose does: steering the path for the aim there
+        // swung the nose to full lock, and on touchdown the grip turned
+        // the path after it, into a wall. So in the air the nose points
+        // where the path should go (with the road and to the aim, looked
+        // for further ahead, where the ship comes down), and the path
+        // follows it slowly in the air and at touchdown.
+        let want_rate = if air {
+            follow + (psi_want - sh.psi) / 6
+        } else if sh.carve == 0 {
             follow + (psi_want - travel) / 6
         } else {
             // Carving, the way the ship travels turns 1/CARVE_GRIP of the
@@ -1990,10 +2134,24 @@ impl Race {
         } else {
             sk.brake
         };
-        let both = over > cap / margin.max(1);
+        // Into a jump's gap (or over it) it never slows below the speed
+        // that clears it: full thrust, no brake, even behind a ship (a
+        // pilot that lifted off there fell in, STEADY's and BRISK's
+        // after a bump most of all).
+        let jump =
+            sh.vf < CRUISE_JUMP_SPEED && (0..=JUMP_LOOK).any(|n| tr.seg(k0 + n).kind & GAP != 0);
+        // In a flight the path does not turn with the road: where the
+        // road turns more than AIR_TURN within the next second's travel
+        // (and no gap is on the way), both air brakes shorten the flight
+        // so the ship comes down on the road, not over the fence.
+        let ahead = ((vs * 60) >> SEG_BITS).max(1) as usize;
+        let air_brake = air
+            && turn(here.yaw, tr.seg(k0 + ahead).yaw).abs() > AIR_TURN
+            && (0..=ahead).all(|n| tr.seg(k0 + n).kind & GAP == 0);
+        let both = (over > cap / margin.max(1) && !jump) || air_brake;
         Ctl {
             steer,
-            thrust: over < 0,
+            thrust: (over < 0 || jump) && !air_brake,
             brake_l: both,
             brake_r: both,
             carve: Carve::Off,
@@ -2085,6 +2243,7 @@ fn wrap(sh: &mut Ship, len: i32) {
 /// where it fell off an open edge, slowly, and passing through others
 /// for a moment.
 fn respawn(sh: &mut Ship, tr: &Track) {
+    sh.shove = 0;
     let len = tr.len();
     // Forward to the first segment with road after any gap.
     let mut i = tr.index(sh.s);

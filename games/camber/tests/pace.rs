@@ -7,10 +7,10 @@
 //! or leaves the road.
 
 use camber::race::{
-    CATCH_FREE, CATCH_FULL, CATCH_MAX, CHAIN_TOP, CatchUp, Class, Ev, Mode, PACE, Phase, Race,
-    SHIP_HW, SHIPS, mps,
+    BOOST_KICK, BOOST_TOP, CATCH_FREE, CATCH_FULL, CATCH_MAX, CHAIN_TOP, CatchUp, Class, Ev,
+    JUMP_RUN, Mode, PACE, Phase, Race, SHIP_HW, SHIPS, mps,
 };
-use camber::track::{FM, TRACKS};
+use camber::track::{FM, GAP, TRACKS};
 
 const SEEDS: u32 = 7;
 
@@ -26,7 +26,7 @@ fn new_race(track: u8, class: Class, seed: u32, catchup: CatchUp) -> Race {
 /// every tick with the race and the ships before it.
 fn run(r: &mut Race, extra: u32, mut each: impl FnMut(&mut Race, &[camber::race::Ship; SHIPS])) {
     let mut done = None;
-    for _ in 0..60 * 400 {
+    for _ in 0..60 * 480 {
         let before = r.ships;
         r.step(None);
         each(r, &before);
@@ -41,10 +41,11 @@ fn run(r: &mut Race, extra: u32, mut each: impl FnMut(&mut Race, &[camber::race:
 }
 
 /// The fastest a ship of `pace` can go along its nose in `class` on the
-/// flat: the top of the longest sling chain (a boost pad is less).
+/// flat: the top of the longest sling chain, raised by a boost pad's
+/// push, plus a pad's kick.
 fn ceiling(class: Class, pace: i32) -> i32 {
     let top = class.top() * pace / 1024;
-    top * CHAIN_TOP[CHAIN_TOP.len() - 1] / 1024
+    top * CHAIN_TOP[CHAIN_TOP.len() - 1] / 1024 * BOOST_TOP / 1024 + top * BOOST_KICK / 1024
 }
 
 #[test]
@@ -111,6 +112,15 @@ fn no_rival_is_given_more_than_the_player_s_ship() {
     );
 }
 
+/// Whether ship `i` is on the run-up to a jump's gap, where a slow
+/// rival's pace is raised to 1024 (`Race::pace_of`, 2026-12-12): its
+/// ticks there at 1024 are left out of the catch-up's checks.
+fn run_up(r: &Race, i: usize) -> bool {
+    let tr = r.tr();
+    let k = tr.index(r.ships[i].s);
+    r.pace_of(i) == 1024 && (0..=JUMP_RUN).any(|n| tr.seg(k + n).kind & GAP != 0)
+}
+
 #[test]
 fn the_catch_up_stays_inside_its_size_and_works_both_ways() {
     let (mut faster, mut slower) = (0u32, 0u32);
@@ -125,6 +135,9 @@ fn the_catch_up_stays_inside_its_size_and_works_both_ways() {
                         let sh = &r.ships[i];
                         let p = i32::from(sh.pace);
                         let now = r.pace_of(i);
+                        if run_up(r, i) {
+                            continue;
+                        }
                         if r.phase != Phase::Run || sh.finished() || me.finished() {
                             assert_eq!(now, p, "the catch-up outside the race");
                             continue;
@@ -153,7 +166,9 @@ fn the_catch_up_stays_inside_its_size_and_works_both_ways() {
                 let mut off = new_race(track, class, seed, CatchUp::Off);
                 run(&mut off, 0, |r, _| {
                     for i in 1..SHIPS {
-                        assert_eq!(r.pace_of(i), i32::from(r.ships[i].pace));
+                        if !run_up(r, i) {
+                            assert_eq!(r.pace_of(i), i32::from(r.ships[i].pace));
+                        }
                     }
                 });
             }
@@ -193,7 +208,7 @@ fn times(track: u8, class: Class) -> (u64, u64, u64) {
     let (mut lead, mut front, mut pack) = (0u64, 0u64, 0u64);
     for seed in 0..SEEDS {
         let mut r = new_race(track, class, seed, CatchUp::Off);
-        for _ in 0..60 * 400 {
+        for _ in 0..60 * 480 {
             let p = &mut r.ships[0];
             p.fall = 1;
             p.vf = 0;
@@ -266,7 +281,7 @@ fn the_player_s_ship_eases_round_after_its_finish() {
             let mut walls = 0u32;
             let mut early = 0u32;
             let mut slow = i32::MAX;
-            for _ in 0..60 * 400 {
+            for _ in 0..60 * 480 {
                 let was = r.ships[0].vf;
                 r.step(None);
                 while let Some(e) = r.take_ev() {
@@ -444,9 +459,15 @@ fn over_every_track_class_and_grid_no_rival_sticks_rides_a_wall_or_leaves_the_ro
     // times in the 63 races with the catch-up OFF (79 of them STEADY;
     // measured on the PC, 2026-11-22); now 8 in these 126.
     assert!(falls <= 16, "{falls} falls");
-    // Over the catch fence (WILD rivals' dives off GLACIER's jump): 17
-    // in these 126 races (measured on the PC, 2026-12-12).
-    assert!(outs <= 24, "{outs} fly-outs");
+    // Over the catch fence (mostly WILD rivals in the long flight off
+    // GLACIER's first crest into its 90 degree turn): 17 in these 126
+    // races (measured on the PC, 2026-12-12), 30 after the round of the
+    // same day (no shield, the rivals' new carve and their air driving;
+    // with the old air steering those races flew out about as often and
+    // hit 2.5 times the walls); 43 with the stronger pads and a hard
+    // hit costing one chain level, not the whole chain (later the same
+    // day).
+    assert!(outs <= 50, "{outs} fly-outs");
 }
 
 /// The time of one race tick on the PC (release build): every track and
@@ -465,7 +486,7 @@ fn step_time() {
                 for seed in 0..7 {
                     let mut r = camber::race::Race::new();
                     r.setup(track, class, camber::race::Mode::Race, seed);
-                    for _ in 0..60 * 400 {
+                    for _ in 0..60 * 480 {
                         r.step(None);
                         ticks += 1;
                         if r.ships.iter().all(|s| s.finished()) {

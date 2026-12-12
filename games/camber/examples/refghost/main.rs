@@ -129,6 +129,8 @@ const RAW: [&str; 37] = [
     "VH",
     "PSI",
     "RATE",
+    // The shield's two columns, kept so the path files keep their
+    // columns: written as 0 since the shield went (2026-12-12), not read.
     "SHIELD",
     "LIMP",
     "BOOST",
@@ -177,8 +179,8 @@ fn raw_of(sh: &Ship) -> [i64; 37] {
         sh.vh.into(),
         sh.psi.into(),
         sh.rate.into(),
-        sh.shield.into(),
-        i64::from(sh.limp),
+        0,
+        0,
         sh.boost.into(),
         sh.fall.into(),
         sh.ghost.into(),
@@ -227,8 +229,6 @@ fn ship_of(v: &[i64]) -> Result<Ship, String> {
         vh: n(v[7], "VH")?,
         psi: n(v[8], "PSI")?,
         rate: n(v[9], "RATE")?,
-        shield: n(v[10], "SHIELD")?,
-        limp: v[11] != 0,
         boost: n(v[12], "BOOST")?,
         fall: n(v[13], "FALL")?,
         ghost: n(v[14], "GHOST")?,
@@ -712,8 +712,6 @@ struct Run {
     /// Rival against rival: separate times two rivals came inside each
     /// other's bump box (both racing, neither falling nor a ghost).
     rr_contacts: u32,
-    /// Ticks each ship limped.
-    limp: Vec<u32>,
     /// The highest speed each rival reached, over the top its ship
     /// (with catch-up and boost pads) allowed, fine units a tick.
     over_top: Vec<i32>,
@@ -754,7 +752,6 @@ fn run(track: u8, class: Class, seed: u32, path: Option<&PathFile>, contacts: Co
     let mut check_at_end = 0;
     let mut rr_contacts = 0u32;
     let mut rr_was = [[false; SHIPS]; SHIPS];
-    let mut limp = vec![0u32; SHIPS];
     let mut over_top = vec![i32::MIN; SHIPS];
     let mut k = 0usize;
     loop {
@@ -788,7 +785,7 @@ fn run(track: u8, class: Class, seed: u32, path: Option<&PathFile>, contacts: Co
                     let k = tr.index(sh.s);
                     let bend = camber::fixed::turn(tr.seg(k).yaw, tr.seg(k + 3).yaw);
                     eprintln!(
-                        "WALL {} {} lap {} s {:.0} x {:+.1} half {:.1} v {:.1} vl {:+.1} fast {} carve {} heat {} sling {}/{} brk {} bend3 {} psi {} shield {}",
+                        "WALL {} {} lap {} s {:.0} x {:+.1} half {:.1} v {:.1} vl {:+.1} fast {} carve {} heat {} sling {}/{} brk {} bend3 {} psi {}",
                         TRACKS[usize::from(track)].name,
                         name(usize::from(ship)),
                         sh.lap,
@@ -804,8 +801,7 @@ fn run(track: u8, class: Class, seed: u32, path: Option<&PathFile>, contacts: Co
                         sh.sling,
                         sh.ctl.brake_l,
                         bend,
-                        sh.psi,
-                        sh.shield
+                        sh.psi
                     );
                 }
             }
@@ -849,9 +845,6 @@ fn run(track: u8, class: Class, seed: u32, path: Option<&PathFile>, contacts: Co
         }
         for a in 1..SHIPS {
             let sa = race.ships[a];
-            if sa.limp {
-                limp[a] += 1;
-            }
             // No faster than the ship can: the top of its pace (boost pad
             // 1.3, sling 1.5 of it), or what a bump or a slope gave it.
             let top = race.class.top() * paces[a] / 1024;
@@ -943,7 +936,6 @@ fn run(track: u8, class: Class, seed: u32, path: Option<&PathFile>, contacts: Co
         moved_off,
         check_at_end,
         rr_contacts,
-        limp,
         over_top,
     }
 }
@@ -1563,11 +1555,10 @@ fn brief_line(r: &Run, own: Option<u32>) -> String {
             .join(" ")
     );
     let walls: u32 = r.walls[1..].iter().sum();
-    let limp: u32 = r.limp[1..].iter().sum();
     let over = r.over_top[1..].iter().copied().max().unwrap_or(0);
     let _ = write!(
         out,
-        " | walls {walls} rr {} limp {limp} over {:+.2} m/s",
+        " | walls {walls} rr {} over {:+.2} m/s",
         r.rr_contacts,
         f64::from(over) * 60.0 / f64::from(FM)
     );

@@ -8,13 +8,13 @@ use crate::app::{
     PAUSE_Y, Page, RESULTS_AFTER, Scene, count_shown, place_colour,
 };
 use crate::art::{
-    ACCENT, BOOST_UI, ENTRANTS, GOLD, INK, PANEL, PANEL_LIGHT, SEL, SHIELD, SHIELD_LOW, SPARK,
-    TEXT, TEXT_DIM, VIOLET, body, chain_colour,
+    ACCENT, BOOST_UI, ENTRANTS, GOLD, INK, PANEL, PANEL_LIGHT, RED, SEL, SPARK, TEXT, TEXT_DIM,
+    VIOLET, body, chain_colour,
 };
 use crate::fixed::{cos, hash, sin};
 use crate::race::{
     BOOST_TICKS, CHAIN_MAX, DIVE_GOOD, DIVE_PAY, DIVE_PERFECT, HEAT_1, HEAT_2, HEAT_3, HOVER, LAPS,
-    Mode, Phase, Race, SHIELD_MAX, Ship, heat_step,
+    Mode, Phase, Race, Ship, heat_step,
 };
 use crate::scene::{SpeedFx, ViewKind, cue_colour};
 use crate::track::{FM, TRACKS};
@@ -453,7 +453,7 @@ fn speed_lines(f: &mut Frame, r: i32, hot: Option<u8>, fx: SpeedFx, tick: u32) {
     }
 }
 
-/// SPEED FX's speed gauge under the number, slanted like the shield's:
+/// SPEED FX's speed gauge under the number, slanted:
 /// up to the class's top speed two thirds of it (the mark), the last
 /// third for twice the top; past the top it takes the push's colour
 /// (`over`: a pad's, a sling chain's).
@@ -474,7 +474,8 @@ fn speed_bar(f: &mut Frame, r: i32, over: u8) {
     slant(f, X + 1 + TOP as i16, 110, 1, 8, PANEL_LIGHT);
 }
 
-/// The race's numbers: place, lap and time, shield, speed.
+/// The race's numbers: place, lap and time, speed (the bottom left is
+/// left empty since the shield went, 2026-12-12).
 fn hud(app: &App, f: &mut Frame) {
     let race = &app.race;
     let sh = &race.ships[0];
@@ -562,24 +563,6 @@ fn hud(app: &App, f: &mut Frame) {
         s.push("BEST ").time(sh.best);
         inked_right(f, W as i16 - 3, 17, s.as_str(), TEXT_DIM, 1);
     }
-    // Shield, bottom left.
-    let full = 44i32;
-    let w = i32::from(sh.shield.max(0)) * full / i32::from(SHIELD_MAX);
-    let low = sh.limp || sh.shield < 300;
-    slant(f, 3, 111, full as i16 + 2, 6, INK);
-    slant(
-        f,
-        4,
-        112,
-        w as i16,
-        4,
-        if low { SHIELD_LOW } else { SHIELD },
-    );
-    if sh.limp && app.frames & 8 != 0 {
-        inked(f, 3, 103, "LIMP", SHIELD_LOW, 1);
-    } else {
-        inked(f, 3, 103, "SHIELD", TEXT_DIM, 1);
-    }
     // Speed, bottom right (km/h); with SPEED FX its gauge below it.
     let gauge = fx != SpeedFx::Off;
     if gauge {
@@ -657,7 +640,7 @@ fn hud(app: &App, f: &mut Frame) {
             }
             Note::Out if app.note_t < 60 => {
                 s.push("OUT");
-                SHIELD_LOW
+                RED
             }
             Note::Dive(grade, step, metres) if app.note_t < 60 => {
                 let (t, bonus, c) = match grade {
@@ -769,8 +752,10 @@ fn dive_gauge(f: &mut Frame, app: &App) {
 /// The map's top left corner: left, under the place.
 const MAP_X: i16 = 4;
 const MAP_Y: i16 = 26;
-/// Segments a stroke of the map's line spans.
-const MAP_STEP: usize = 2;
+/// The most strokes the map's line has: a stroke spans 2 segments, or
+/// more on a track longer than 2 x MAP_LINES segments, so a long track
+/// costs no more a picture than the tracks of 2026-11 (70 to 93).
+const MAP_LINES: usize = 96;
 
 /// A line from (`x0`, `y0`) to (`x1`, `y1`), both ends drawn.
 fn line(f: &mut Frame, (x0, y0): (i16, i16), (x1, y1): (i16, i16), c: u8) {
@@ -799,18 +784,20 @@ fn line(f: &mut Frame, (x0, y0): (i16, i16), (x1, y1): (i16, i16), c: u8) {
 /// their colours and the player's ship on top, white.
 fn map(f: &mut Frame, race: &Race) {
     let tr = race.tr();
-    let m = &tr.map;
+    let m = tr.map();
     let n = tr.n();
+    let step = n.div_ceil(MAP_LINES).max(2);
     let pt = |k: usize| {
         let (x, y) = m.at(tr.seg(k % n).p);
         (MAP_X + x, MAP_Y + y)
     };
     for (d, c) in [(1, INK), (0, TEXT_DIM)] {
-        let mut k = 0;
+        let (mut k, mut a) = (0, pt(0));
         while k < n {
-            let (a, b) = (pt(k), pt(k + MAP_STEP));
+            k += step;
+            let b = pt(k);
             line(f, (a.0 + d, a.1 + d), (b.0 + d, b.1 + d), c);
-            k += MAP_STEP;
+            a = b;
         }
     }
     // The start: a small chequer.

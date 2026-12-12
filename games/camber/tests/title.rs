@@ -97,7 +97,9 @@ fn the_cameras_keep_the_followed_ship_in_sight() {
 fn the_title_writes_no_best_and_no_log() {
     let mut d = Driver::new();
     d.draw = false;
-    for _ in 0..30 * 60 * 3 {
+    // Two whole made-up races behind the menu: LAGOON at BRISK, the last
+    // ship over the line after about 4 3/4 minutes (2026-12-11).
+    for _ in 0..30 * 60 * 12 {
         d.call(Keys::default());
     }
     assert!(d.app.tv.races > 2, "the made-up races came round");

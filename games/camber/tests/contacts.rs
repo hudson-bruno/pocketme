@@ -36,7 +36,8 @@ fn count(track: u8, class: Class, seed: u32) -> Count {
     let len = TRACKS[usize::from(track)].len();
     let mut c = Count::default();
     let mut was = [[false; SHIPS]; SHIPS];
-    for _ in 0..60 * 400 {
+    // The long LAGOON's slowest STEADY rival takes about 410 s.
+    for _ in 0..60 * 480 {
         {
             let p = &mut r.ships[0];
             p.fall = 1;
@@ -156,4 +157,101 @@ fn the_rivals_hit_walls_and_each_other_less_than_before() {
         rr_now <= rr_before,
         "rival contacts {rr_now}, before {rr_before}\n{msg}"
     );
+}
+
+/// A faster ship right behind a slower one, nose to tail on a straight
+/// (the player's, thrust on and its stick in the middle, behind a slow
+/// rival): what happens in the next 3 s. Returns the tick of the last
+/// contact, the ticks to get a ship's length ahead (None: not in 3 s)
+/// and the contacts (a new touch after one that ended); None for a track
+/// with no such straight.
+fn rear_pass(track: u8, across: i32) -> Option<(u32, Option<u32>, u32)> {
+    use camber::race::{Ctl, Phase, mps};
+    let tr = &TRACKS[usize::from(track)];
+    // A straight of 20 segments (160 m) with no pad or gap.
+    let k = (0..tr.n()).find(|&k| {
+        (k..k + 20).all(|j| {
+            let a = tr.seg(j);
+            a.kind & (camber::track::BOOST | camber::track::GAP) == 0
+                && camber::fixed::turn(a.yaw, tr.seg(j + 1).yaw).abs() < 60
+        })
+    })?;
+    let mut r = Race::new();
+    r.setup(track, Class::Brisk, Mode::Race, 0);
+    r.n = 2;
+    while r.phase != Phase::Run {
+        r.step(Some(Ctl::default()));
+    }
+    let s0 = (k as i32) << camber::track::SEG_BITS;
+    let x = tr.line(s0 + FM * 20) + across;
+    // The player's ship at 60 m/s, the rival a nose ahead at 36 m/s.
+    for (i, ds, v) in [(0usize, 0, 60), (1, FM * 4, 36)] {
+        let sh = &mut r.ships[i];
+        sh.s = s0 + ds;
+        sh.x = x;
+        sh.psi = 0;
+        sh.rate = 0;
+        sh.vf = mps(v);
+        sh.vl = 0;
+        sh.vh = 0;
+        sh.lap = 1;
+        sh.counted = 1;
+        sh.lane = 0;
+    }
+    // The rival ahead is slow (top 36 m/s).
+    r.ships[1].pace = 512;
+    let ctl = Ctl {
+        thrust: true,
+        ..Ctl::default()
+    };
+    let len = tr.len();
+    let (mut last, mut contacts) = (0, 0);
+    for t in 1..=180u32 {
+        let was = r.ships[0].hit;
+        r.step(Some(ctl));
+        // Alone with the rival on a straight: a hit is the bump.
+        if r.ships[0].hit == 8 {
+            last = t;
+            if was < 7 {
+                contacts += 1;
+            }
+        }
+        let (a, b) = (r.ships[0].prog(len), r.ships[1].prog(len));
+        if a > b + i64::from(FM * 42 / 10) {
+            return Some((last, Some(t), contacts));
+        }
+    }
+    Some((last, None, contacts))
+}
+
+/// The sideways push of a nose-to-tail bump (2026-12-12): before it, the
+/// ship behind stayed glued to the tail (a bump every tick, the speed
+/// given away each time) and was not past after 3 s on any of these
+/// starts. With the push alone the bumping ended within 0.5 to 1.2 s and
+/// it was past after 1.5 to 2.2 s (the bumps gave away its speed). Since
+/// the shove (later on 2026-12-12, the owner: "pushing to the side in a
+/// single bump") it is one bump of 5 ticks, and a ship's length ahead
+/// after 34 to 44 ticks.
+#[test]
+fn a_faster_ship_behind_slides_past() {
+    let mut tried = 0;
+    for track in 0..TRACKS.len() as u8 {
+        for across in [0, FM / 8, -FM / 2] {
+            let Some((last, past, contacts)) = rear_pass(track, across) else {
+                continue;
+            };
+            tried += 1;
+            eprintln!(
+                "{} across {:+.2} m: last contact at tick {last}, past after {past:?} ticks, {contacts} contacts",
+                TRACKS[usize::from(track)].name,
+                f64::from(across) / f64::from(FM)
+            );
+            let at = format!("track {track} across {across}");
+            assert!(last <= 15, "{at}: still bumping at tick {last}");
+            assert!(contacts <= 1, "{at}: {contacts} bumps");
+            let past = past.unwrap_or_else(|| panic!("{at}: never past"));
+            assert!(past <= 60, "{at}: past after {past} ticks");
+        }
+    }
+    assert!(tried >= 3, "no straight to try on");
 }

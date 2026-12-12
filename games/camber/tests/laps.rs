@@ -89,7 +89,8 @@ pub struct Laps {
     pub laps: [u32; 3],
     pub total: u32,
     /// Carves started, slings paid at each step (1, 2, 3), and wall
-    /// knocks (a tick the shield drops after one it did not).
+    /// knocks (a tick the ship touches a wall after one it did not; alone
+    /// in a time trial, a touch in the last tick leaves `hit` at 8).
     pub carves: u32,
     pub slings: [u32; 3],
     pub walls: u32,
@@ -254,7 +255,7 @@ pub fn run(
         let (held, stick) = pilot(&d);
         d.hold(held, stick);
         calls += 1;
-        assert!(calls < 60 * 400, "no finish");
+        assert!(calls < 60 * 480, "no finish");
         let now = d.app.race.ships;
         count(&was, &now, &mut counts);
         let sh = now[0];
@@ -271,7 +272,7 @@ pub fn run(
         if sh.sling > w0.sling && sh.sling_step > 0 {
             out.slings[usize::from(sh.sling_step - 1)] += 1;
         }
-        let knock = sh.shield < w0.shield;
+        let knock = sh.hit == 8;
         if knock && !knocked {
             out.walls += 1;
             if win {
@@ -664,7 +665,7 @@ fn reward_table() {
         "MEASURED ON THE PC ({tag}), tests/laps.rs reward_table. Ticks of 1/60 s. TIME TRIAL, {}.\n\
          Every line is the SUM of {paths} runs from starts a quarter metre apart (CAMBER_PATHS).\n\
          saved: the time saved against the clean driver (+ faster, - slower), % of the clean time.\n\
-         knocks: wall knocks (a tick the shield drops after one it did not) / falls;\n\
+         knocks: wall knocks (a tick the ship touches a wall after one it did not) / falls;\n\
          after sling: those that began during a sling or within {AFTER_SLING} ticks after it; rate: knocks a\n\
          minute inside those windows / outside them (a sling that throws the ship at the next wall\n\
          shows as a rate inside well above the rate outside).\n",
@@ -775,7 +776,7 @@ fn rivals_and_places() {
                 let mut r = Race::new();
                 r.setup(t, class, Mode::Race, seed);
                 let mut was = r.ships;
-                for _ in 0..60 * 400 {
+                for _ in 0..60 * 480 {
                     r.step(None);
                     while let Some(e) = r.take_ev() {
                         match e {
@@ -970,7 +971,9 @@ fn lap_times() {
             for seed in [0u32, 3] {
                 let mut r = Race::new();
                 r.setup(t, class, Mode::Race, seed);
-                for _ in 0..60 * 300 {
+                // 8 minutes: the long LAGOON's last STEADY ship takes
+                // about 6 (2026-12-11).
+                for _ in 0..60 * 480 {
                     r.step(None);
                     while r.take_ev().is_some() {}
                     if r.ships.iter().all(|s| s.finished()) {
@@ -1220,7 +1223,7 @@ fn handover_run(name: &str, t: u8, class: Class, seed: u32, ticks: usize) -> Han
         };
         d.hold(keys.0, keys.1);
         calls += 1;
-        assert!(calls < 60 * 400, "no finish");
+        assert!(calls < 60 * 480, "no finish");
     }
     let mut r = d.app.race;
     let tr = r.tr();
@@ -1353,4 +1356,258 @@ fn handover() {
     }
     eprintln!("{out}");
     std::fs::write(out_dir().join(format!("handover-{tag}.txt")), out).unwrap();
+}
+
+/// Driver (b) as a player who never lets off: A always held, never B.
+/// The flow of a track: where such a carver still loses speed is a
+/// corner that asks for slowing down.
+#[derive(Default)]
+struct Flowing {
+    carver: Carver,
+}
+
+impl Flowing {
+    fn keys(&mut self, d: &Driver) -> (u32, (i16, i16)) {
+        let (held, stick) = self.carver.keys(d);
+        ((held | button::A) & !button::B, stick)
+    }
+}
+
+/// One ship's second lap: its place along the lap (0 to 1), speed (m/s),
+/// the chain level a sling runs at (0 without one) and whether it
+/// carves, a tick each.
+#[derive(Default)]
+struct Trace {
+    pts: Vec<(f64, f64, u8, bool)>,
+    ticks: u32,
+    /// Segments where a new wall touch began (any lap), and the ship's
+    /// `hit` at the last look.
+    knocks: Vec<usize>,
+    hit: u8,
+}
+
+impl Trace {
+    fn see(&mut self, tr: &Track, sh: &Ship) {
+        // `hit` grows only at a touch; near a wall it was the wall's.
+        if sh.hit > self.hit && sh.x.abs() > tr.at(sh.s).half * 256 - FM * 2 {
+            self.knocks.push(tr.index(sh.s));
+        }
+        self.hit = sh.hit;
+        if sh.lap != 2 {
+            return;
+        }
+        let v = (sh.vf as f64).hypot(sh.vl as f64) * 60.0 / FM as f64;
+        let at = f64::from(sh.s.rem_euclid(tr.len())) / f64::from(tr.len());
+        let k = if sh.sling > 0 {
+            sh.chain.max(sh.sling_step)
+        } else {
+            0
+        };
+        self.pts.push((at, v, k, sh.carve != 0));
+        self.ticks += 1;
+    }
+
+    /// Lap time, mean and lowest speed, share carving, share with each
+    /// chain level running, and the dips: places the speed falls more
+    /// than 8 m/s below the best of the second before.
+    fn line(&self, who: &str, tr: &Track, secs: &[(&str, usize, usize)]) -> String {
+        let n = self.pts.len().max(1) as f64;
+        let mean = self.pts.iter().map(|p| p.1).sum::<f64>() / n;
+        let low = self.pts.iter().map(|p| p.1).fold(f64::MAX, f64::min);
+        let carving = self.pts.iter().filter(|p| p.3).count() as f64 * 100.0 / n;
+        let mut chain = [0u32; 7];
+        for p in &self.pts {
+            chain[usize::from(p.2.min(6))] += 1;
+        }
+        let mut dips = Vec::new();
+        let mut i = 60;
+        while i < self.pts.len() {
+            let best = self.pts[i - 60..i].iter().map(|p| p.1).fold(0.0, f64::max);
+            if best - self.pts[i].1 > 8.0 {
+                let seg = (self.pts[i].0 * tr.n() as f64) as usize;
+                let name = secs
+                    .iter()
+                    .find(|s| (s.1..s.2).contains(&seg))
+                    .map_or("", |s| s.0);
+                dips.push(format!(
+                    "seg {seg} {name} {:.0}->{:.0}",
+                    best, self.pts[i].1
+                ));
+                i += 120;
+            } else {
+                i += 1;
+            }
+        }
+        // Each section: the top chain level seen, the share of its ticks
+        // at level 5 or 6, and the mean speed.
+        let mut parts = String::new();
+        for s in secs {
+            let inside: Vec<_> = self
+                .pts
+                .iter()
+                .filter(|p| (s.1..s.2).contains(&((p.0 * tr.n() as f64) as usize)))
+                .collect();
+            let k = inside.len().max(1) as f64;
+            parts.push_str(&format!(
+                "    {:<14} top c{} | c5-6 {:>3.0} % | mean {:>5.1} m/s\n",
+                s.0,
+                inside.iter().map(|p| p.2).max().unwrap_or(0),
+                inside.iter().filter(|p| p.2 >= 5).count() as f64 * 100.0 / k,
+                inside.iter().map(|p| p.1).sum::<f64>() / k,
+            ));
+        }
+        format!(
+            "{who:<14} lap 2 {:>5.1} s, mean {mean:>5.1} low {low:>5.1} m/s, carving {carving:>3.0} %, chain 0..6 % {:?}, knocks at {:?}, dips {dips:?}\n{parts}",
+            f64::from(self.ticks) / 60.0,
+            chain.map(|c| (f64::from(c) * 100.0 / n).round() as u32),
+            self.knocks,
+        )
+    }
+}
+
+/// The sections of `track` as (name, first segment, end segment).
+fn sections_of(tr: &Track) -> Vec<(&'static str, usize, usize)> {
+    let list = camber::track::parts(tr.name);
+    let start = |piece: usize| {
+        tr.pieces[..piece]
+            .iter()
+            .map(|p| usize::from(p.n))
+            .sum::<usize>()
+    };
+    (0..list.len())
+        .map(|k| {
+            let end = list.get(k + 1).map_or(tr.n(), |s| start(s.1));
+            (list[k].0, start(list[k].1), end)
+        })
+        .collect()
+}
+
+/// Speed along one lap of LAGOON (or `CAMBER_TRACK`), as a picture and
+/// a table: the never-lifting carver in a time trial at BRISK and WILD,
+/// and the winners of a RACE (seed 0) at BRISK and WILD. Each strip is
+/// one trace, 0 to 180 m/s, the sections in bands; dots white without a
+/// sling, then warmer by chain level; grey lines every 20 m/s.
+#[test]
+#[ignore]
+fn flow_trace() {
+    let t: u8 = std::env::var("CAMBER_TRACK")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let tr = &TRACKS[usize::from(t)];
+    let secs = sections_of(tr);
+    let mut out = String::new();
+    let mut traces = Vec::new();
+    for class in [Class::Brisk, Class::Wild] {
+        // A time trial flown through the keys; the pilot's line is
+        // BRISK's model pilot's in both classes (WILD's own weaves on the
+        // straights at these speeds).
+        let mut tc = Trace::default();
+        let mut p = Flowing::default();
+        let mut d = Driver::new();
+        d.draw = false;
+        d.set(Detail::Low, ViewKind::Chase, true);
+        d.race(t, class, Mode::Trial);
+        d.app.race.skill = PILOT;
+        let mut calls = 0;
+        while d.app.race.ships[0].lap < 3 {
+            tc.see(d.app.race.tr(), &d.app.race.ships[0]);
+            let (held, stick) = p.keys(&d);
+            d.hold(held, stick);
+            calls += 1;
+            assert!(calls < 60 * 480, "no finish");
+        }
+        out.push_str(&tc.line(&format!("carver {}", class.name()), tr, &secs));
+        traces.push(tc);
+    }
+    for class in [Class::Brisk, Class::Wild] {
+        let mut all: Vec<Trace> = (0..SHIPS).map(|_| Trace::default()).collect();
+        let (_, raced) = run(t, class, Some(0), 0, |d| {
+            for (i, sh) in d.app.race.ships.iter().enumerate() {
+                all[i].see(d.app.race.tr(), sh);
+            }
+            common::keys_of_ctl(d.app.race.drive(0))
+        });
+        let r = raced.unwrap().race;
+        let win = (0..SHIPS).min_by_key(|&i| r.ships[i].finish).unwrap();
+        let tc = std::mem::take(&mut all[win]);
+        out.push_str(&tc.line(&format!("winner {}", class.name()), tr, &secs));
+        traces.push(tc);
+    }
+    print!("{out}");
+    // The picture.
+    const COLS: [[u8; 3]; 12] = [
+        [80, 170, 255],
+        [255, 140, 60],
+        [120, 220, 120],
+        [230, 90, 200],
+        [250, 220, 80],
+        [90, 220, 220],
+        [200, 120, 255],
+        [255, 100, 100],
+        [160, 200, 60],
+        [255, 180, 200],
+        [120, 140, 255],
+        [220, 220, 220],
+    ];
+    const CHAIN: [[u8; 3]; 7] = [
+        [255, 255, 255],
+        [255, 240, 120],
+        [255, 210, 60],
+        [255, 160, 40],
+        [255, 110, 40],
+        [255, 60, 60],
+        [255, 40, 160],
+    ];
+    let (w, strip, gap) = (1200usize, 180usize, 12usize);
+    let h = traces.len() * (strip + gap) + gap;
+    let mut rgb = vec![12u8; w * h * 3];
+    let mut put = |x: usize, y: usize, c: [u8; 3]| {
+        if x < w && y < h {
+            rgb[(y * w + x) * 3..][..3].copy_from_slice(&c);
+        }
+    };
+    let n = tr.n() as f64;
+    for (k, tc) in traces.iter().enumerate() {
+        let top = gap + k * (strip + gap);
+        for (j, s) in secs.iter().enumerate() {
+            let (a, b) = (
+                (s.1 as f64 / n * w as f64) as usize,
+                (s.2 as f64 / n * w as f64) as usize,
+            );
+            let c = COLS[j % COLS.len()].map(|v| v / 7);
+            for x in a..b {
+                for y in top..top + strip {
+                    put(x, y, c);
+                }
+                put(x, top + strip - 1, COLS[j % COLS.len()]);
+                put(x, top + strip - 2, COLS[j % COLS.len()]);
+            }
+        }
+        for v in (20..=180).step_by(20) {
+            let y = top + strip - v * strip / 180;
+            for x in (0..w).step_by(3) {
+                put(x, y, [70, 70, 70]);
+            }
+        }
+        for p in &tc.pts {
+            let x = (p.0 * w as f64) as usize;
+            let y = top + strip - ((p.1 / 180.0 * strip as f64) as usize).min(strip);
+            let c = CHAIN[usize::from(p.2.min(6))];
+            put(x, y, c);
+            put(x, y + 1, c);
+        }
+    }
+    let dir = std::env::var_os("CAMBER_FLOW_OUT")
+        .map(PathBuf::from)
+        .unwrap_or_else(out_dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(format!("{}-speed.png", tr.name.to_lowercase()));
+    common::write_png(&path, w, h, &rgb);
+    std::fs::write(
+        dir.join(format!("{}-speed.txt", tr.name.to_lowercase())),
+        out,
+    )
+    .unwrap();
+    println!("{}", path.display());
 }

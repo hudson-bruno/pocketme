@@ -428,7 +428,7 @@ fn a_race_flown_by_touch_alone_finishes_on_every_track() {
             d.call(touch(x, y, false));
             calls += 1;
             assert!(
-                calls < 30 * 300,
+                calls < 30 * 400,
                 "{}: no finish by touch",
                 TRACKS[usize::from(t)].name
             );
@@ -462,7 +462,7 @@ fn the_longest_time_step_is_taken_in_every_scene() {
     }
     // To the results: the autopilot finishes, then the longest steps again.
     d.call_us = 16_667;
-    for _ in 0..60 * 400 {
+    for _ in 0..60 * 480 {
         if d.app.race.phase == Phase::Done {
             break;
         }

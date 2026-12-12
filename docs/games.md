@@ -232,8 +232,8 @@ Detail levels belong to the games: KESTREL, CAMBER and MERCATOR offer
 LOW, MID and HIGH, and PROTO3D and DRIVE3D add MAX. MAX is sized for
 an average of 24 pictures a second, 41.67 ms each ([decisions](decisions.md#30-pictures-a-second-is-the-target)).
 <p align="center">
-  <img src="media/camber-carve-lap.gif" width="320" alt="R held carves the ship through a long right bend while the heat marks beside the shield light up; let go, the sling pushes it past a rival on the next straight."><br>
-  <em>R held carves the ship through a long right bend while the heat marks beside the shield light up; let go, the sling pushes it past a rival on the next straight.</em>
+  <img src="media/camber-carve-lap.gif" width="320" alt="R held carves the ship through a long right bend while the heat marks light up; let go, the sling pushes it past a rival on the next straight. Recorded before 2026-12-12, so the shield bar still shows beside them."><br>
+  <em>R held carves the ship through a long right bend while the heat marks light up; let go, the sling pushes it past a rival on the next straight (recorded before 2026-12-12: the shield bar beside them is gone since).</em>
 </p>
 
 ## Memory: two fixed slots
@@ -556,7 +556,7 @@ but CAMBER have overflow checks on.
 | Game | What it is | Code | Past the slot | Data | Room left |
 |---|---|---|---|---|---|
 | BENCH | speed test, not a game | 46,348 | 0 | 48,924 | 35,800 |
-| CAMBER | hover racing in 3D | 77,176 | 0 | 29,148 | 24,748 |
+| CAMBER | hover racing in 3D (2026-12-12, tracks baked in RAM, the flowing long LAGOON with its rebuilt back half, no shield) | 80,420 | 0 | 40,628 | 10,024 |
 | DRIVE3D | rally prototype | 61,516 | 0 | 37,068 | 32,488 |
 | HAIRPIN | pseudo-3D kart race | 37,500 | 0 | 12,588 | 80,984 |
 | KESTREL | 3D courier flight | 40,776 | 0 | 20,916 | 69,380 |
